@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.9
+// @version      1.10
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -80,7 +80,8 @@
         const states = {
             idle: {text: 'Generate Label', color: '#1a73e8', disabled: false},
             loading: {text: 'Booking...', color: '#888', disabled: true},
-            success: {text: 'Downloaded ✓', color: '#2e7d32', disabled: true},
+            printed: {text: 'Printed ✓', color: '#2e7d32', disabled: true},
+            downloaded: {text: 'Downloaded ✓', color: '#2e7d32', disabled: true},
             error: {text: 'Failed ✗', color: '#c62828', disabled: false},
         };
         const s = states[state];
@@ -124,12 +125,19 @@
                 responseType: 'blob',
                 onload: (res) => {
                     if (res.status === 200) {
-                        const blob = new Blob([res.response], {type: 'application/zpl'});
-                        const link = document.createElement('a');
-                        link.href = URL.createObjectURL(blob);
-                        link.download = `label-${data.orderId}.zpl`;
-                        link.click();
-                        setButtonState(btn, 'success');
+                        // The server answers with an empty body when the label went
+                        // straight to the printer. It only sends the ZPL back when
+                        // printing is off or failed; download it only then.
+                        const blob = new Blob([res.response ?? ''], {type: 'application/zpl'});
+                        if (blob.size > 0) {
+                            const link = document.createElement('a');
+                            link.href = URL.createObjectURL(blob);
+                            link.download = `label-${data.orderId}.zpl`;
+                            link.click();
+                            setButtonState(btn, 'downloaded');
+                        } else {
+                            setButtonState(btn, 'printed');
+                        }
                         setTimeout(() => setButtonState(btn, 'idle'), 3000);
                     } else {
                         console.error('PostNord label error:', res.status, res.responseText);
