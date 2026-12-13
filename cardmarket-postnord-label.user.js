@@ -1,10 +1,12 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.12
+// @version      1.13
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
+// @match        https://www.svenskamagic.com/torget/index.php*
+// @match        https://svenskamagic.com/torget/index.php*
 // @grant        GM_xmlhttpRequest
 // @connect      localhost
 // ==/UserScript==
@@ -194,7 +196,147 @@
         addressBlock.appendChild(btn);
     }
 
-    injectButton();
-    const observer = new MutationObserver(injectButton);
+    // ---------------------------------------------------------------------
+    // SvenskaMagic (Torget → Mina bizzar). The biz page shows the other
+    // party's address as "<strong>NAMN'S ADRESS</strong><br>name<br>street
+    // <br>zip city", always inside Sweden. There is no tracking box on
+    // SvenskaMagic, so the tracking number is only shown next to the button.
+    // ---------------------------------------------------------------------
+    const SVM_CONTROLS_ID = 'postnord-label-svm';
+    const SVM_SERVICES = [
+        // value = alias in application.yaml (Cardmarket's shipping name)
+        {label: '1:a-klassbrev', value: 'Priority Letter'},
+        {label: 'Spårbart varubrev', value: 'Spårbart Varubrev (Hemleverans)'},
+    ];
+
+    function findSvmAddressBlock() {
+        return Array.from(document.querySelectorAll('strong'))
+            .find(el => /ADRESS$/i.test(el.textContent.trim()))
+            ?.parentElement ?? null;
+    }
+
+    function extractSvmAddress(block) {
+        // Text lines after the "<NAMN>'S ADRESS" heading, one per <br>.
+        const lines = [];
+        let current = '';
+        let pastHeading = false;
+        for (const node of block.childNodes) {
+            if (node.nodeName === 'STRONG' && !pastHeading) { pastHeading = true; continue; }
+            if (!pastHeading || node.id === SVM_CONTROLS_ID) continue;
+            if (node.nodeName === 'BR') { lines.push(current); current = ''; continue; }
+            current += node.textContent;
+        }
+        lines.push(current);
+        const clean = lines.map(l => l.replace(/\s+/g, ' ').trim()).filter(Boolean);
+        if (clean.length < 3) {
+            throw new Error(`Hittar inte hela adressen (namn, gata, postnr ort): "${clean.join(' / ')}"`);
+        }
+        const name = clean[0];
+        const zipLine = clean[clean.length - 1];
+        const streets = clean.slice(1, -1);
+        const m = zipLine.match(/^(\d{3}\s?\d{2})\s+(.+)$/);
+        if (!m) {
+            throw new Error(`Kan inte läsa postnummer och ort ur "${zipLine}". Svensk adress?`);
+        }
+        // Several street lines: the last one is the street, earlier ones (c/o, företag) go first.
+        const street = streets[streets.length - 1];
+        const optionalStreet = streets.length > 1 ? streets.slice(0, -1).join(', ') : null;
+        const bizId = new URLSearchParams(window.location.search).get('bizid') ?? 'unknown';
+        return {
+            buyerName: name, street, optionalStreet, postalCode: m[1].replace(/\s/g, ''), city: m[2],
+            countryName: 'Sweden', orderId: `svm-${bizId}`,
+            buyerPhone: null, buyerEmail: null,
+        };
+    }
+
+    function injectSvmButton() {
+        if (new URLSearchParams(window.location.search).get('what') !== 'biz') return;
+        const block = findSvmAddressBlock();
+        if (!block || document.getElementById(BUTTON_ID)) return;
+
+        const wrap = document.createElement('div');
+        wrap.id = SVM_CONTROLS_ID;
+        wrap.style.cssText = 'margin-top:10px;display:flex;gap:6px;align-items:center;flex-wrap:wrap;';
+
+        const service = document.createElement('select');
+        service.style.cssText = 'padding:6px;border-radius:4px;font-size:13px;';
+        for (const s of SVM_SERVICES) service.add(new Option(s.label, s.value));
+
+        const weight = document.createElement('input');
+        weight.type = 'number';
+        weight.min = '1';
+        weight.value = String(DEFAULT_WEIGHT_GRAMS);
+        weight.title = 'Vikt i gram';
+        weight.style.cssText = 'width:70px;padding:6px;border-radius:4px;font-size:13px;';
+        const grams = document.createElement('span');
+        grams.textContent = 'g';
+
+        const btn = document.createElement('button');
+        btn.id = BUTTON_ID;
+        btn.type = 'button';
+        btn.style.cssText = 'padding:8px 14px;color:white;border:none;border-radius:4px;cursor:pointer;font-size:13px;';
+        setButtonState(btn, 'idle');
+
+        const tracking = document.createElement('span');
+        tracking.style.cssText = 'font-size:13px;';
+
+        btn.onclick = () => {
+            let data;
+            try {
+                data = extractSvmAddress(block);
+            } catch (err) {
+                console.error('[postnord-label]', err);
+                alert(err.message);
+                return;
+            }
+            data.serviceType = service.value;
+            data.weightGrams = parseInt(weight.value, 10) || DEFAULT_WEIGHT_GRAMS;
+            setButtonState(btn, 'loading');
+            tracking.textContent = '';
+            GM_xmlhttpRequest({
+                method: 'POST',
+                url: BACKEND_URL,
+                headers: {'Content-Type': 'application/json'},
+                data: JSON.stringify(data),
+                responseType: 'blob',
+                onload: (res) => {
+                    if (res.status !== 200) {
+                        console.error('PostNord label error:', res.status, res.responseText);
+                        setButtonState(btn, 'error');
+                        alert(`Label generation failed (${res.status}):\n${res.responseText}`);
+                        return;
+                    }
+                    const trackingNumber = readHeader(res.responseHeaders, 'X-Tracking-Number');
+                    if (trackingNumber) {
+                        tracking.textContent = `Spårning: ${trackingNumber}`;
+                        navigator.clipboard?.writeText(trackingNumber).catch(() => {});
+                    }
+                    const blob = new Blob([res.response ?? ''], {type: 'application/zpl'});
+                    if (blob.size > 0) {
+                        const link = document.createElement('a');
+                        link.href = URL.createObjectURL(blob);
+                        link.download = `label-${data.orderId}.zpl`;
+                        link.click();
+                        setButtonState(btn, 'downloaded');
+                    } else {
+                        setButtonState(btn, 'printed');
+                    }
+                    setTimeout(() => setButtonState(btn, 'idle'), 3000);
+                },
+                onerror: (err) => {
+                    console.error('Backend unreachable:', err);
+                    setButtonState(btn, 'error');
+                    alert('Could not reach the backend. Is the app running?');
+                }
+            });
+        };
+
+        wrap.append(service, weight, grams, btn, tracking);
+        block.appendChild(wrap);
+    }
+
+    const inject = location.hostname.endsWith('svenskamagic.com') ? injectSvmButton : injectButton;
+    inject();
+    const observer = new MutationObserver(inject);
     observer.observe(document.body, {childList: true, subtree: true});
 })();
