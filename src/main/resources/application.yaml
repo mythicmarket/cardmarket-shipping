@@ -64,6 +64,10 @@ postnord:
 labels:
   # Säkerhetsdeklaration (nedre delen av CN22) under fraktsedeln för brev till andra EU-länder
   safety-declaration-enabled: ${SAFETY_DECLARATION_ENABLED:true}
+  # Etiketternas längd i mm; deklarationen hamnar längst ner
+  length-mm: ${LABEL_LENGTH_MM:190}
+  # Namnteckning som bild (PNG/JPG), sökväg relativt programmets mapp
+  signature-image: ${SIGNATURE_IMAGE:signature.png}
 
 printer:
   name: ${PRINTER_NAME}
