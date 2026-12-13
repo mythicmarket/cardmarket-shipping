@@ -1,5 +1,5 @@
 app:
-  github-repo: nilssonjn/postnord-cm-shipping
+  github-repo: mythicmarket/cardmarket-shipping
   update-check-enabled: true
 
 spring:

@@ -1,0 +1,25 @@
+# Cardmarket Shipping
+
+Skriver ut PostNord-fraktsedlar direkt från Cardmarkets ordersidor. Fork av `nilssonjn/postnord-cm-shipping` (Jens Nilsson), övertagen av Mythic Market 2026-12-13 med Jens godkännande. `upstream` pekar på Jens repo.
+
+## Delar
+
+- **Server** (Spring Boot, Java 25, Maven-wrapper): lyssnar på `localhost:8081`, `POST /api/labels/generate`. Bygger en EDI-instruktion (`PostNordPayloadBuilder`), hämtar ZPL från PostNords shipment v3-API (`PostNordService`) och skickar ZPL till Zebra-skrivaren via TCP (`PrinterService`).
+- **Userscript** `cardmarket-postnord-label.user.js` (Tampermonkey): lägger en knapp på `cardmarket.com/*/Orders/*`, läser adress och vikt ur sidan och postar till servern.
+- **Inställningar**: `src/main/resources/application.yaml` (tjänstekoder och alias från Cardmarkets fraktnamn till PostNord-kod). Hemligheter läses från `.env` bredvid exe-filen och checkas aldrig in.
+
+## Installerat hos Johan
+
+`C:\Users\johan\Downloads\CardmarketShipping\` (jpackage-app med egen runtime, `.env` och `logs\`). Loggen visar okända fraktnamn och fel.
+
+## Release
+
+1. Höj `<version>` i `pom.xml` (och `@version` i userscriptet om det ändrats).
+2. Committa, pusha och tagga `vX.Y.Z`. GitHub Actions (`build-windows.yml`) bygger `CardmarketShipping-windows.zip` och skapar releasen.
+3. Programmet frågar efter uppdatering vid start (`UpdateService`, läser senaste releasen i `app.github-repo`). Tampermonkey hämtar userscriptet från `main`.
+
+Manuell körning av workflowen (workflow_dispatch) bygger bara en artefakt, ingen release.
+
+## Testa
+
+Sätt `POSTNORD_TEST_MODE=true` och/eller `PRINTER_ENABLED=false` i `.env` för att prova utan riktiga bokningar eller utskrifter.
