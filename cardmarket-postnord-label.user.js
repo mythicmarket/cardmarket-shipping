@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.13
+// @version      1.14
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -72,7 +72,8 @@
             ?.querySelector('span:not([data-bs-toggle])')
             ?.textContent?.trim() || null;
         return {
-            buyerName: name, street, street2, postalCode: zip, city,
+            // The server's field is optionalStreet; "street2" was silently ignored before 1.14.
+            buyerName: name, street, optionalStreet: street2, postalCode: zip, city,
             countryName: country, orderId, serviceType,
             weightGrams, buyerPhone, buyerEmail
         };
