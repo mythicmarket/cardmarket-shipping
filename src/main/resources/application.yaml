@@ -61,6 +61,10 @@ postnord:
     city: ${SENDER_CITY}
     countryCode: "SE"
 
+labels:
+  # Säkerhetsdeklaration (nedre delen av CN22) under fraktsedeln för brev till andra EU-länder
+  safety-declaration-enabled: ${SAFETY_DECLARATION_ENABLED:true}
+
 printer:
   name: ${PRINTER_NAME}
   enabled: ${PRINTER_ENABLED}

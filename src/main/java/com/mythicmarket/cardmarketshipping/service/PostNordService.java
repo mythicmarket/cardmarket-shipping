@@ -6,6 +6,7 @@ import com.mythicmarket.cardmarketshipping.dto.GeneratedLabel;
 import com.mythicmarket.cardmarketshipping.dto.LabelRequest;
 import com.mythicmarket.cardmarketshipping.dto.PostNordLabelResponse;
 import com.mythicmarket.cardmarketshipping.service.payload.EdiInstruction;
+import com.mythicmarket.cardmarketshipping.util.CountryUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.http.*;
@@ -14,6 +15,7 @@ import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
 
 import java.nio.charset.StandardCharsets;
+import java.time.LocalDate;
 
 @Service
 @RequiredArgsConstructor
@@ -23,6 +25,7 @@ public class PostNordService {
     private final PostNordConfig config;
     private final PostNordPayloadBuilder postNordPayloadBuilder;
     private final RestClient restClient;
+    private final SafetyDeclarationAppender safetyDeclarationAppender;
 
     public GeneratedLabel generateLabel(LabelRequest labelRequest) {
         log.info("Generating label for orderId={}, serviceType={}", labelRequest.orderId(), labelRequest.serviceType());
@@ -57,7 +60,9 @@ public class PostNordService {
         String trackingNumber = TrackingNumberExtractor.extract(response, labelData);
         log.info("Label generated successfully for orderId={}, serviceType={}, trackingNumber={}",
                 labelRequest.orderId(), labelRequest.serviceType(), trackingNumber);
-        return new GeneratedLabel(labelData.getBytes(StandardCharsets.UTF_8), trackingNumber);
+        String zpl = safetyDeclarationAppender.append(
+                labelData, CountryUtil.toIsoCode(labelRequest.countryName()), LocalDate.now());
+        return new GeneratedLabel(zpl.getBytes(StandardCharsets.UTF_8), trackingNumber);
     }
 
     private String extractBase64Label(PostNordLabelResponse postnordLabelResponse) {
