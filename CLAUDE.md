@@ -22,4 +22,4 @@ Manuell körning av workflowen (workflow_dispatch) bygger bara en artefakt, inge
 
 ## Testa
 
-Sätt `POSTNORD_TEST_MODE=true` och/eller `PRINTER_ENABLED=false` i `.env` för att prova utan riktiga bokningar eller utskrifter.
+Sätt `POSTNORD_TEST_MODE=true` och/eller `PRINTER_ENABLED=false` i `.env` för att prova utan riktiga bokningar eller utskrifter. Det finns ingen dev-nyckel, bara live-nyckeln. Testflaggan skickas med i EDI-anropet (`PostNordPayloadBuilder`), så PostNord validerar utan att boka även med live-nyckeln.
