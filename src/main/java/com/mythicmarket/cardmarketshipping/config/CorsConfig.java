@@ -15,6 +15,7 @@ public class CorsConfig implements WebMvcConfigurer {
                         "http://localhost:8081"
                 )
                 .allowedMethods("POST")
-                .allowedHeaders("Content-Type");
+                .allowedHeaders("Content-Type")
+                .exposedHeaders("X-Tracking-Number");
     }
 }

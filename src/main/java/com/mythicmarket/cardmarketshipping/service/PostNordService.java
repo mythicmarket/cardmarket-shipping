@@ -2,6 +2,7 @@ package com.mythicmarket.cardmarketshipping.service;
 
 import com.mythicmarket.cardmarketshipping.config.PostNordConfig;
 import com.mythicmarket.cardmarketshipping.config.PostNordConfig.ServiceEntry;
+import com.mythicmarket.cardmarketshipping.dto.GeneratedLabel;
 import com.mythicmarket.cardmarketshipping.dto.LabelRequest;
 import com.mythicmarket.cardmarketshipping.dto.PostNordLabelResponse;
 import com.mythicmarket.cardmarketshipping.service.payload.EdiInstruction;
@@ -23,7 +24,7 @@ public class PostNordService {
     private final PostNordPayloadBuilder postNordPayloadBuilder;
     private final RestClient restClient;
 
-    public byte[] generateLabel(LabelRequest labelRequest) {
+    public GeneratedLabel generateLabel(LabelRequest labelRequest) {
         log.info("Generating label for orderId={}, serviceType={}", labelRequest.orderId(), labelRequest.serviceType());
 
         ServiceEntry entry = config.resolveService(labelRequest.serviceType());
@@ -53,8 +54,10 @@ public class PostNordService {
         }
 
         String labelData = extractBase64Label(response);
-        log.info("Label generated successfully for orderId={}, serviceType={}", labelRequest.orderId(), labelRequest.serviceType());
-        return labelData.getBytes(StandardCharsets.UTF_8);
+        String trackingNumber = TrackingNumberExtractor.extract(response, labelData);
+        log.info("Label generated successfully for orderId={}, serviceType={}, trackingNumber={}",
+                labelRequest.orderId(), labelRequest.serviceType(), trackingNumber);
+        return new GeneratedLabel(labelData.getBytes(StandardCharsets.UTF_8), trackingNumber);
     }
 
     private String extractBase64Label(PostNordLabelResponse postnordLabelResponse) {

@@ -1,0 +1,21 @@
+name: Tests
+
+on:
+  push:
+    branches-ignore:
+      - 'dependabot/**'
+  pull_request:
+
+jobs:
+  # Unit tests that need no .env (contextLoads needs PostNord settings and is left out).
+  unit:
+    runs-on: ubuntu-latest
+    steps:
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
+        with:
+          java-version: '25'
+          distribution: 'temurin'
+          cache: 'maven'
+      - name: Compile and run unit tests
+        run: mvn -B test -Dtest='TrackingNumberExtractorTest' -Dsurefire.failIfNoSpecifiedTests=false

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.10
+// @version      1.11
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -76,6 +76,29 @@
         };
     }
 
+    // Puts the tracking number the server got from PostNord into Cardmarket's
+    // "Tracking Code" box. Only fills it in; you still press "Provide Tracking Number".
+    // Orders whose shipping method has no tracking have no such box, so nothing happens.
+    function fillTrackingNumber(trackingNumber) {
+        if (!trackingNumber) return false;
+        const input = document.querySelector(
+            'form[action*="Shipment_SetTrackingNumber"] input[name="trackingNumber"]');
+        if (!input) return false;
+        input.value = trackingNumber;
+        input.dispatchEvent(new Event('input', {bubbles: true}));
+        input.dispatchEvent(new Event('change', {bubbles: true}));
+        input.style.outline = '2px solid #2e7d32';
+        input.scrollIntoView({behavior: 'smooth', block: 'center'});
+        input.form?.querySelector('[type="submit"]')?.focus({preventScroll: true});
+        return true;
+    }
+
+    function readHeader(rawHeaders, name) {
+        const line = (rawHeaders || '').split(/\r?\n/)
+            .find(l => l.toLowerCase().startsWith(name.toLowerCase() + ':'));
+        return line ? line.slice(line.indexOf(':') + 1).trim() : null;
+    }
+
     function setButtonState(btn, state) {
         const states = {
             idle: {text: 'Generate Label', color: '#1a73e8', disabled: false},
@@ -125,6 +148,9 @@
                 responseType: 'blob',
                 onload: (res) => {
                     if (res.status === 200) {
+                        const trackingNumber = readHeader(res.responseHeaders, 'X-Tracking-Number');
+                        if (trackingNumber) console.info('[postnord-label] Tracking number:', trackingNumber);
+                        fillTrackingNumber(trackingNumber);
                         // The server answers with an empty body when the label went
                         // straight to the printer. It only sends the ZPL back when
                         // printing is off or failed; download it only then.

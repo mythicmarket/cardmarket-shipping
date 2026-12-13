@@ -6,6 +6,7 @@ Skriver ut PostNord-fraktsedlar direkt från Cardmarkets ordersidor. Fork av `ni
 
 - **Server** (Spring Boot, Java 25, Maven-wrapper): lyssnar på `localhost:8081`, `POST /api/labels/generate`. Bygger en EDI-instruktion (`PostNordPayloadBuilder`), hämtar ZPL från PostNords shipment v3-API (`PostNordService`) och skickar ZPL till Zebra-skrivaren via TCP (`PrinterService`).
 - **Userscript** `cardmarket-postnord-label.user.js` (Tampermonkey): lägger en knapp på `cardmarket.com/*/Orders/*`, läser adress och vikt ur sidan och postar till servern.
+- **Spårningsnummer**: `TrackingNumberExtractor` plockar item id ur PostNords svar (`labelPrintout[].itemIds` → `bookingResponse` → S10-nummer i ZPL:en) och servern skickar det i headern `X-Tracking-Number`. Userscriptet fyller i Cardmarkets "Tracking Code"-ruta (formuläret `Shipment_SetTrackingNumber`) men trycker inte på knappen.
 - **Inställningar**: `src/main/resources/application.yaml` (tjänstekoder och alias från Cardmarkets fraktnamn till PostNord-kod). Hemligheter läses från `.env` bredvid exe-filen och checkas aldrig in.
 
 ## Installerat hos Johan
@@ -18,7 +19,7 @@ Skriver ut PostNord-fraktsedlar direkt från Cardmarkets ordersidor. Fork av `ni
 2. Committa, pusha och tagga `vX.Y.Z`. GitHub Actions (`build-windows.yml`) bygger `CardmarketShipping-windows.zip` och skapar releasen.
 3. Programmet frågar efter uppdatering vid start (`UpdateService`, läser senaste releasen i `app.github-repo`). Tampermonkey hämtar userscriptet från `main`.
 
-Manuell körning av workflowen (workflow_dispatch) bygger bara en artefakt, ingen release.
+Manuell körning av workflowen (workflow_dispatch) bygger bara en artefakt, ingen release. `test.yml` kompilerar och kör enhetstesterna vid varje push (byggworkflowen hoppar över testerna).
 
 ## Testa
 
