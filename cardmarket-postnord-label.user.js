@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.11
+// @version      1.12
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -77,20 +77,27 @@
     }
 
     // Puts the tracking number the server got from PostNord into Cardmarket's
-    // "Tracking Code" box. Only fills it in; you still press "Provide Tracking Number".
-    // Orders whose shipping method has no tracking have no such box, so nothing happens.
+    // "Tracking Code" box and returns the form, ready to submit. Returns null when
+    // there is nothing to do: no number, no box (shipping method without tracking),
+    // or Cardmarket already has this exact number.
     function fillTrackingNumber(trackingNumber) {
-        if (!trackingNumber) return false;
+        if (!trackingNumber) return null;
         const input = document.querySelector(
             'form[action*="Shipment_SetTrackingNumber"] input[name="trackingNumber"]');
-        if (!input) return false;
+        if (!input || input.value.trim() === trackingNumber) return null;
         input.value = trackingNumber;
         input.dispatchEvent(new Event('input', {bubbles: true}));
         input.dispatchEvent(new Event('change', {bubbles: true}));
         input.style.outline = '2px solid #2e7d32';
-        input.scrollIntoView({behavior: 'smooth', block: 'center'});
-        input.form?.querySelector('[type="submit"]')?.focus({preventScroll: true});
-        return true;
+        return input.form;
+    }
+
+    // Presses "Provide Tracking Number". Cardmarket then reloads the order page.
+    function submitTrackingForm(form) {
+        const submit = form.querySelector('[type="submit"]');
+        if (form.requestSubmit) form.requestSubmit(submit || undefined);
+        else if (submit) submit.click();
+        else form.submit();
     }
 
     function readHeader(rawHeaders, name) {
@@ -150,7 +157,7 @@
                     if (res.status === 200) {
                         const trackingNumber = readHeader(res.responseHeaders, 'X-Tracking-Number');
                         if (trackingNumber) console.info('[postnord-label] Tracking number:', trackingNumber);
-                        fillTrackingNumber(trackingNumber);
+                        const trackingForm = fillTrackingNumber(trackingNumber);
                         // The server answers with an empty body when the label went
                         // straight to the printer. It only sends the ZPL back when
                         // printing is off or failed; download it only then.
@@ -164,7 +171,13 @@
                         } else {
                             setButtonState(btn, 'printed');
                         }
-                        setTimeout(() => setButtonState(btn, 'idle'), 3000);
+                        if (trackingForm) {
+                            // Short pause so a ZPL download (if any) starts before the page reloads.
+                            btn.innerText += ' · sending tracking…';
+                            setTimeout(() => submitTrackingForm(trackingForm), 500);
+                        } else {
+                            setTimeout(() => setButtonState(btn, 'idle'), 3000);
+                        }
                     } else {
                         console.error('PostNord label error:', res.status, res.responseText);
                         setButtonState(btn, 'error');
