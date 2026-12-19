@@ -62,6 +62,7 @@ public class UpdateService {
     private final RestClient restClient;
     private final AppState state;
     private final ApplicationEventPublisher events;
+    private final AppExit appExit;
     private final String releaseUrl;
     private final boolean checkEnabled;
     private final String currentVersion;
@@ -75,13 +76,14 @@ public class UpdateService {
     private volatile @Nullable String error;
     private volatile int percent;
 
-    public UpdateService(RestClient restClient, AppState state, ApplicationEventPublisher events,
+    public UpdateService(RestClient restClient, AppState state, ApplicationEventPublisher events, AppExit appExit,
                          ObjectProvider<BuildProperties> buildProperties,
                          @Value("${app.release-url}") String releaseUrl,
                          @Value("${app.update-check-enabled:true}") boolean checkEnabled) {
         this.restClient = restClient;
         this.state = state;
         this.events = events;
+        this.appExit = appExit;
         this.releaseUrl = releaseUrl;
         this.checkEnabled = checkEnabled;
         // Finns bara i en byggd jar, inte när koden körs direkt.
@@ -210,7 +212,7 @@ public class UpdateService {
                 phase = Phase.IDLE;
                 return;
             }
-            System.exit(0);
+            appExit.exit();
         });
     }
 
@@ -266,7 +268,8 @@ public class UpdateService {
                 "ping -n 2 127.0.0.1 >nul",
                 "set /a TRIES+=1",
                 "tasklist /fi \"IMAGENAME eq " + exe.getFileName() + "\" | find /i \"" + exe.getFileName() + "\" >nul",
-                "if not errorlevel 1 if %TRIES% lss 30 goto wait",
+                "if not errorlevel 1 if %TRIES% lss 20 goto wait",
+                "taskkill /f /im \"" + exe.getFileName() + "\" >nul 2>&1",
                 "msiexec /i \"" + msi + "\" /passive /norestart /l*v \"" + logFile + "\"",
                 "start \"\" \"" + exe + "\" " + Launcher.BACKGROUND,
                 "del \"" + msi + "\"",

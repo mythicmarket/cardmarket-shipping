@@ -1,6 +1,5 @@
 package com.mythicmarket.cardmarketshipping.app;
 
-import jakarta.annotation.PreDestroy;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.jspecify.annotations.Nullable;
@@ -26,6 +25,7 @@ import java.io.InputStream;
 public class TrayMenu {
 
     private final UpdateService updates;
+    private final AppExit appExit;
     @Value("${server.port}")
     private int port;
     @Value("${app.open-window:false}")
@@ -52,7 +52,7 @@ public class TrayMenu {
                 Thread.ofVirtual().start(updates::check);
             }));
             menu.addSeparator();
-            menu.add(item("Avsluta", () -> System.exit(0)));
+            menu.add(item("Avsluta", () -> Thread.ofPlatform().start(appExit::exit)));
 
             TrayIcon added = new TrayIcon(ImageIO.read(image), "Cardmarket Shipping", menu);
             added.setImageAutoSize(true);
@@ -80,7 +80,8 @@ public class TrayMenu {
         }
     }
 
-    @PreDestroy
+    /** Före nedstängningen: när Java väl stänger har AWT redan slutat svara, och då hänger borttagningen programmet. */
+    @EventListener(AppExit.Closing.class)
     void remove() {
         TrayIcon current = icon;
         if (current != null) {

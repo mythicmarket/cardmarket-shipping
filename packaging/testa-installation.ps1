@@ -95,6 +95,8 @@ try {
     Kolla 'hittar nästa version' ($hittad.update.available -eq $NastaVersion -and $hittad.update.canInstall)
     Invoke-RestMethod "$api/update/install" -Method Post -Headers $rubrik | Out-Null
     $start = Get-Date
+    Vanta 'stänger sig själv inom några sekunder' 15 { -not (Get-Process 'Cardmarket Shipping' -ErrorAction SilentlyContinue) }
+    Write-Host "     stängt efter $([int]((Get-Date) - $start).TotalSeconds) s"
     Vanta "uppdaterar sig till $NastaVersion och startar igen" 240 { (Status).update.currentVersion -eq $NastaVersion }
     Write-Host "     det tog $([int]((Get-Date) - $start).TotalSeconds) s"
     $efter = Status
