@@ -4,8 +4,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
-import java.nio.file.Files;
-import java.nio.file.Path;
 import java.time.LocalDate;
 import java.util.Set;
 import java.util.regex.Matcher;
@@ -53,19 +51,15 @@ public class SafetyDeclarationAppender {
 
     private final boolean enabled;
     private final int stockLengthDots;
-    private final Path signatureImage;
-
-    private Path cachedSignaturePath;
-    private long cachedSignatureModified;
-    private ZplImage cachedSignature;
+    private final SignatureImage signatureImage;
 
     public SafetyDeclarationAppender(
             @Value("${labels.safety-declaration-enabled:true}") boolean enabled,
             @Value("${labels.length-mm:190}") int stockLengthMm,
-            @Value("${labels.signature-image:signature.png}") String signatureImage) {
+            SignatureImage signatureImage) {
         this.enabled = enabled;
         this.stockLengthDots = stockLengthMm * DOTS_PER_MM;
-        this.signatureImage = signatureImage == null || signatureImage.isBlank() ? null : Path.of(signatureImage);
+        this.signatureImage = signatureImage;
     }
 
     public String append(String zpl, String countryCode, LocalDate date) {
@@ -81,35 +75,17 @@ public class SafetyDeclarationAppender {
         int top = Math.max(labelLength(zpl) + GAP, stockLengthDots - BOTTOM_MARGIN - BLOCK_HEIGHT);
         int newLength = top + BLOCK_HEIGHT;
 
-        String result = zpl.substring(0, end) + block(top, date, signature()) + zpl.substring(end);
-        Matcher length = LABEL_LENGTH.matcher(result);
-        if (length.find()) {
-            result = length.replaceAll(Matcher.quoteReplacement("^LL" + newLength));
-        } else {
-            result = result.replaceFirst("\\^XA", Matcher.quoteReplacement("^XA^LL" + newLength));
-        }
-        return result;
+        ZplImage signature = signatureImage.fit(SIGNATURE_MAX_WIDTH, SIGNATURE_MAX_HEIGHT);
+        return withLabelLength(
+                zpl.substring(0, end) + block(top, date, signature) + zpl.substring(end), newLength);
     }
 
-    /** Signaturen ur bildfilen, omläst när filen ändras; null om den saknas eller inte går att läsa. */
-    synchronized ZplImage signature() {
-        if (signatureImage == null || !Files.isRegularFile(signatureImage)) {
-            return null;
-        }
-        try {
-            long modified = Files.getLastModifiedTime(signatureImage).toMillis();
-            if (!signatureImage.equals(cachedSignaturePath) || modified != cachedSignatureModified) {
-                cachedSignature = ZplImage.fromFile(signatureImage, SIGNATURE_MAX_WIDTH, SIGNATURE_MAX_HEIGHT);
-                cachedSignaturePath = signatureImage;
-                cachedSignatureModified = modified;
-                log.info("Signature loaded from '{}' ({}x{} dots)", signatureImage.toAbsolutePath(),
-                        cachedSignature.width(), cachedSignature.height());
-            }
-            return cachedSignature;
-        } catch (Exception e) {
-            log.warn("Could not read signature image '{}': {}", signatureImage.toAbsolutePath(), e.getMessage());
-            return null;
-        }
+    /** Sätter {@code ^LL}, eller lägger till det om det saknas. */
+    static String withLabelLength(String zpl, int length) {
+        Matcher current = LABEL_LENGTH.matcher(zpl);
+        return current.find()
+                ? current.replaceAll(Matcher.quoteReplacement("^LL" + length))
+                : zpl.replaceFirst("\\^XA", Matcher.quoteReplacement("^XA^LL" + length));
     }
 
     /** PostNords längd ur {@code ^LL}, annars uppskattad ur lägsta fältets position. */
@@ -150,13 +126,13 @@ public class SafetyDeclarationAppender {
         return zpl.toString();
     }
 
-    private static void dashedLine(StringBuilder zpl, int y) {
+    static void dashedLine(StringBuilder zpl, int y) {
         for (int x = 20; x < 790; x += 24) {
             zpl.append("^FO").append(x).append(',').append(y).append("^GB12,0,2^FS");
         }
     }
 
-    private static void field(StringBuilder zpl, int x, int y, int height, String text) {
+    static void field(StringBuilder zpl, int x, int y, int height, String text) {
         zpl.append("^FO").append(x).append(',').append(y)
                 .append("^A0N,").append(height).append(',').append(height)
                 .append("^FD").append(text).append("^FS");

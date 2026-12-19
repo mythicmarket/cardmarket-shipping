@@ -7,6 +7,9 @@ spring:
     import: optional:file:.env[.properties]
   application:
     name: cardmarket-shipping
+  web:
+    error:
+      include-message: always # så att knappen på ordersidan kan visa felet
 server:
   port: 8081
 
@@ -60,6 +63,8 @@ postnord:
     zipCode: ${SENDER_ZIP_CODE}
     city: ${SENDER_CITY}
     countryCode: "SE"
+    # EORI-nummer (SE + organisationsnummer), krävs på tulldeklarationen utanför EU
+    eori: ${SENDER_EORI:}
 
 labels:
   # Säkerhetsdeklaration (nedre delen av CN22) under fraktsedeln för brev till andra EU-länder

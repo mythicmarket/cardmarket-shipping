@@ -1,6 +1,7 @@
 package com.mythicmarket.cardmarketshipping.service;
 
 import com.mythicmarket.cardmarketshipping.config.PostNordConfig;
+import com.mythicmarket.cardmarketshipping.dto.CustomsDetails;
 import com.mythicmarket.cardmarketshipping.dto.LabelRequest;
 import com.mythicmarket.cardmarketshipping.service.payload.EdiInstruction;
 import com.mythicmarket.cardmarketshipping.service.payload.EdiInstruction.*;
@@ -74,7 +75,8 @@ public class PostNordPayloadBuilder {
                 new Service(serviceEntry.getCode(), addons),
                 List.of(new GoodsItem(config.getDefaultPackageType(), List.of(
                         new Item(new ItemIdentification("0"), new GrossWeight(weightKg, "KGM"))
-                )))
+                ))),
+                customsDeclaration(labelRequest, isoCode)
         );
 
         PostNordConfig.Application configApp = config.getApplication();
@@ -91,5 +93,42 @@ public class PostNordPayloadBuilder {
                 config.isTestMode(), // set to true while testing - validates without creating a real booking
                 List.of(shipment)
         );
+    }
+
+    /** CN22 för brev ut ur EU:s tullområde, null annars. */
+    private CustomsDeclarationCn22 customsDeclaration(LabelRequest labelRequest, String isoCode) {
+        CustomsDetails customs = labelRequest.customs();
+        if (customs == null) {
+            if (!"SE".equals(isoCode) && !SafetyDeclarationAppender.EU_COUNTRY_CODES.contains(isoCode)) {
+                throw new IllegalArgumentException("Customs details are required for shipments to "
+                        + labelRequest.countryName() + ". Is the userscript up to date (1.16 or later)?");
+            }
+            return null;
+        }
+        String eori = config.getSender().getEori();
+        if (eori == null || eori.isBlank()) {
+            throw new IllegalArgumentException("SENDER_EORI is missing in .env, it is required on the CN22");
+        }
+        GrossWeight weight = new GrossWeight(customs.weightGrams() / 1000.0, "KGM");
+        Money value = new Money(customs.value(), customs.currency());
+
+        String reference = customs.importerReference() == null ? "" : customs.importerReference().trim();
+        String voec = null;
+        String hmrc = null;
+        List<Reference> references = null;
+        if (!reference.isEmpty()) {
+            switch (isoCode) {
+                case "NO" -> voec = reference;
+                case "GB" -> hmrc = reference;
+                default -> references = List.of(new Reference(reference, "CU", "Importer VAT"));
+            }
+        }
+        return new CustomsDeclarationCn22(
+                "exportDeclaration", references, eori.trim(), voec, hmrc,
+                customs.originCountry(), List.of(customs.hsCode()),
+                new CategoryOfItem(List.of("SALE OF GOODS")),
+                List.of(new CustomsRow(customs.description(), new Quantity(customs.quantity()), weight, value,
+                        customs.hsCode(), customs.originCountry(), 1)),
+                weight, value);
     }
 }

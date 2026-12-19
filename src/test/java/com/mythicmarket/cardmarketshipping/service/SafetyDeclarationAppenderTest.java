@@ -18,7 +18,7 @@ class SafetyDeclarationAppenderTest {
     private static final LocalDate DATE = LocalDate.of(2026, 12, 13);
 
     private static SafetyDeclarationAppender appender(int lengthMm, String signature) {
-        return new SafetyDeclarationAppender(true, lengthMm, signature);
+        return new SafetyDeclarationAppender(true, lengthMm, new SignatureImage(signature));
     }
 
     @Test
@@ -51,7 +51,7 @@ class SafetyDeclarationAppenderTest {
 
     @Test
     void canBeTurnedOff() {
-        assertEquals(LABEL, new SafetyDeclarationAppender(false, 190, "").append(LABEL, "DE", DATE));
+        assertEquals(LABEL, new SafetyDeclarationAppender(false, 190, new SignatureImage("")).append(LABEL, "DE", DATE));
     }
 
     @Test

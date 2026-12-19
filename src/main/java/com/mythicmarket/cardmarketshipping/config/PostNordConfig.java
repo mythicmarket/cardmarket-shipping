@@ -107,6 +107,7 @@ public class PostNordConfig {
         private String zipCode;
         private String city;
         private String countryCode;
+        private String eori;
     }
 
 }

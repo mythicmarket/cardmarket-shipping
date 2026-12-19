@@ -1,6 +1,7 @@
 package com.mythicmarket.cardmarketshipping.service.payload;
 
 import com.fasterxml.jackson.annotation.JsonInclude;
+import com.fasterxml.jackson.annotation.JsonProperty;
 import java.util.List;
 
 public record EdiInstruction(
@@ -16,10 +17,12 @@ public record EdiInstruction(
     public record Application(Integer applicationId, String name, String version) {
     }
 
+    @JsonInclude(JsonInclude.Include.NON_NULL)
     public record Shipment(
             Parties parties,
             Service service,
-            List<GoodsItem> goodsItem
+            List<GoodsItem> goodsItem,
+            CustomsDeclarationCn22 customsDeclarationCN22
     ) {
     }
 
@@ -71,5 +74,45 @@ public record EdiInstruction(
     }
 
     public record Item(ItemIdentification itemIdentification, GrossWeight grossWeight) {
+    }
+
+    /** {@code voec} gäller Norge och {@code hmrc} Storbritannien; PostNord kontrollerar formatet. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record CustomsDeclarationCn22(
+            String declarationType,
+            List<Reference> references,
+            @JsonProperty("EORIorPersonalIdNumber") String eori,
+            String voec,
+            String hmrc,
+            String countryOfOrigin,
+            List<String> hsTariffNumber,
+            CategoryOfItem categoryOfItem,
+            List<CustomsRow> detailedDescription,
+            GrossWeight totalGrossWeight,
+            Money totalValue
+    ) {
+    }
+
+    public record Reference(String referenceNo, String referenceType, String referenceDesc) {
+    }
+
+    public record CategoryOfItem(List<String> categoryType) {
+    }
+
+    public record CustomsRow(
+            String content,
+            Quantity quantity,
+            GrossWeight grossWeight,
+            Money value,
+            String hsTariffNumber,
+            String countryCode,
+            int rowNo
+    ) {
+    }
+
+    public record Quantity(int value) {
+    }
+
+    public record Money(double amount, String currency) {
     }
 }

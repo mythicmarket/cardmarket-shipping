@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.15
+// @version      1.16
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -30,6 +30,7 @@
         'Czech Republic': /^([A-Za-z]{0,2}-?\d{3}\s?\d{2})\s+(.+)$/,
         'Slovakia': /^([A-Za-z]{0,2}-?\d{3}\s?\d{2})\s+(.+)$/,
         'Greece': /^([A-Za-z]{0,2}-?\d{3}\s?\d{2})\s+(.+)$/,
+        'United Kingdom': /^([A-Za-z]{1,2}\d[A-Za-z\d]?\s?\d[A-Za-z]{2})\s+(.+)$/,
     };
     // Covers most European formats not listed above: an optional 1-2 letter
     // prefix, optional dash, 3-5 digits, optional 1-2 letter suffix, with no
@@ -81,6 +82,129 @@
             countryName: country, orderId, serviceType,
             weightGrams, buyerPhone, buyerEmail
         };
+    }
+
+    // ---------------------------------------------------------------------
+    // Customs declaration (CN22) for orders that leave the EU customs territory.
+    // The form is prefilled from the order page and sent along with the booking;
+    // the server puts the signed CN22 on the same label.
+    // ---------------------------------------------------------------------
+    const CUSTOMS_ID = 'postnord-label-customs';
+    const CUSTOMS_ORIGIN_KEY = 'postnord-label-customs-origin';
+    const CUSTOMS_HS_CODE = '950440'; // playing cards
+    // Cardmarket's own tax numbers (help.cardmarket.com/en/TaxRequirements). They only
+    // apply when Cardmarket has collected the buyer's VAT, which the page shows in a "Vat:" box.
+    const CARDMARKET_VAT_NUMBERS = {
+        'Norway': '2040360',
+        'United Kingdom': 'GB378677330',
+        'Switzerland': 'CHE-455.934.598',
+        'Liechtenstein': 'CHE-455.934.598',
+    };
+    // Where the cards were printed, not where they are sent from.
+    const CUSTOMS_ORIGINS = {US: 'USA', BE: 'Belgien', JP: 'Japan', CN: 'Kina', DE: 'Tyskland', SE: 'Sverige'};
+
+    function leavesCustomsTerritory() {
+        const country = document.querySelector('#ShippingAddress .Country')?.innerText.trim();
+        return country in CARDMARKET_VAT_NUMBERS
+            || Array.from(document.querySelectorAll('.alert'))
+                .some(el => /leave your customs territory/i.test(el.textContent));
+    }
+
+    function customsDefaults() {
+        const summary = document.querySelector('#collapsibleSellerShipmentSummary') ?? document;
+        const quantity = parseInt(summary.querySelector('.article-count')?.textContent ?? '', 10) || '';
+        // "1.234,56 €" → 1234.56. Article value only, without shipping.
+        const rawValue = summary.querySelector('.item-value')?.textContent ?? '';
+        const value = parseFloat(rawValue.replace(/[^\d,]/g, '').replace(',', '.')) || '';
+        const country = document.querySelector('#ShippingAddress .Country')?.innerText.trim();
+        const vatPaid = Array.from(document.querySelectorAll('h3'))
+            .some(el => /^vat:?$/i.test(el.textContent.trim()));
+        return {
+            quantity, value,
+            currency: rawValue.includes('£') ? 'GBP' : 'EUR',
+            // About 2 g per card plus envelope and sleeves.
+            weightGrams: quantity ? quantity * 2 + 15 : '',
+            importerReference: (vatPaid && CARDMARKET_VAT_NUMBERS[country]) || '',
+        };
+    }
+
+    function createCustomsForm() {
+        const defaults = customsDefaults();
+        const box = document.createElement('div');
+        box.id = CUSTOMS_ID;
+        box.style.cssText = 'margin-top:10px;padding:10px;border:1px solid #1a73e8;border-radius:4px;'
+            + 'font-size:13px;display:grid;grid-template-columns:auto 1fr;gap:6px 10px;align-items:center;max-width:360px;';
+        const title = document.createElement('strong');
+        title.textContent = 'Tulldeklaration CN22';
+        title.style.gridColumn = '1 / -1';
+        box.append(title);
+
+        const add = (text, field) => {
+            const label = document.createElement('label');
+            label.textContent = text;
+            field.id = `${CUSTOMS_ID}-${box.children.length}`;
+            label.htmlFor = field.id;
+            field.style.cssText = 'padding:4px 6px;border:1px solid #999;border-radius:4px;min-width:0;width:100%;box-sizing:border-box;';
+            box.append(label, field);
+            return field;
+        };
+        const input = (text, value, attributes = {}) =>
+            add(text, Object.assign(document.createElement('input'), attributes, {value: String(value)}));
+
+        const description = input('Innehåll (engelska)', 'Trading cards');
+        const quantity = input('Antal', defaults.quantity, {type: 'number', min: '1', step: '1'});
+        const value = input(`Värde (${defaults.currency})`, defaults.value, {type: 'number', min: '0.01', step: '0.01'});
+        const weight = input('Vikt (g)', defaults.weightGrams, {type: 'number', min: '1', step: '1'});
+        const origin = document.createElement('select');
+        origin.add(new Option('Välj land …', ''));
+        for (const [code, name] of Object.entries(CUSTOMS_ORIGINS)) origin.add(new Option(name, code));
+        add('Tryckt i', origin);
+        origin.value = localStorage.getItem(CUSTOMS_ORIGIN_KEY) ?? '';
+        const hsCode = input('HS-kod', CUSTOMS_HS_CODE);
+        const reference = input('Importörens nr', defaults.importerReference);
+        reference.title = 'Cardmarkets VOEC-/momsnummer när de tagit ut momsen, annars köparens nummer eller tomt';
+
+        const note = document.createElement('small');
+        note.textContent = 'Din namnteckning skrivs på deklarationen. Kontrollera uppgifterna innan du skriver ut.';
+        note.style.gridColumn = '1 / -1';
+        box.append(note);
+
+        // Throws with a readable message when something is missing.
+        box.readCustoms = () => {
+            const customs = {
+                description: description.value.trim(),
+                quantity: Number(quantity.value),
+                value: Number(value.value),
+                currency: defaults.currency,
+                weightGrams: Number(weight.value),
+                hsCode: hsCode.value.replace(/[\s.]/g, ''),
+                originCountry: origin.value,
+                importerReference: reference.value.trim(),
+                vatPaid: defaults.importerReference !== ''
+                    && reference.value.trim() === defaults.importerReference,
+            };
+            const problems = [];
+            if (!customs.description) problems.push('innehåll saknas');
+            if (!Number.isInteger(customs.quantity) || customs.quantity < 1) problems.push('antal saknas');
+            if (!(customs.value > 0)) problems.push('värde saknas');
+            if (!Number.isInteger(customs.weightGrams) || customs.weightGrams < 1) problems.push('vikt saknas');
+            if (!customs.originCountry) problems.push('välj landet där korten är tryckta');
+            if (!/^\d{6,10}$/.test(customs.hsCode)) problems.push('HS-koden ska ha 6–10 siffror');
+            if (problems.length) throw new Error(`Tulldeklarationen: ${problems.join(', ')}.`);
+            localStorage.setItem(CUSTOMS_ORIGIN_KEY, customs.originCountry);
+            return customs;
+        };
+        return box;
+    }
+
+    // The server's own error text. The response is a blob, so responseText can't be trusted.
+    async function errorMessage(res) {
+        const body = typeof res.response?.text === 'function' ? await res.response.text() : String(res.response ?? '');
+        try {
+            return JSON.parse(body).message || body;
+        } catch {
+            return body;
+        }
     }
 
     // Puts the tracking number the server got from PostNord into Cardmarket's
@@ -148,6 +272,7 @@
             let data;
             try {
                 data = extractAddress();
+                if (customsForm) data.customs = customsForm.readCustoms();
             } catch (err) {
                 console.error('[postnord-label]', err);
                 alert(err.message);
@@ -160,7 +285,7 @@
                 headers: {'Content-Type': 'application/json'},
                 data: JSON.stringify(data),
                 responseType: 'blob',
-                onload: (res) => {
+                onload: async (res) => {
                     if (res.status === 200) {
                         const trackingNumber = readHeader(res.responseHeaders, 'X-Tracking-Number');
                         if (trackingNumber) console.info('[postnord-label] Tracking number:', trackingNumber);
@@ -186,9 +311,10 @@
                             setTimeout(() => setButtonState(btn, 'idle'), 3000);
                         }
                     } else {
-                        console.error('PostNord label error:', res.status, res.responseText);
+                        const message = await errorMessage(res);
+                        console.error('PostNord label error:', res.status, message);
                         setButtonState(btn, 'error');
-                        alert(`Label generation failed (${res.status}):\n${res.responseText}`);
+                        alert(`Label generation failed (${res.status}):\n${message}`);
                     }
                 },
                 onerror: (err) => {
@@ -198,6 +324,8 @@
                 }
             });
         };
+        const customsForm = leavesCustomsTerritory() ? createCustomsForm() : null;
+        if (customsForm) addressBlock.appendChild(customsForm);
         addressBlock.appendChild(btn);
     }
 
@@ -304,11 +432,12 @@
                 headers: {'Content-Type': 'application/json'},
                 data: JSON.stringify(data),
                 responseType: 'blob',
-                onload: (res) => {
+                onload: async (res) => {
                     if (res.status !== 200) {
-                        console.error('PostNord label error:', res.status, res.responseText);
+                        const message = await errorMessage(res);
+                        console.error('PostNord label error:', res.status, message);
                         setButtonState(btn, 'error');
-                        alert(`Label generation failed (${res.status}):\n${res.responseText}`);
+                        alert(`Label generation failed (${res.status}):\n${message}`);
                         return;
                     }
                     const trackingNumber = readHeader(res.responseHeaders, 'X-Tracking-Number');

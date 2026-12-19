@@ -13,6 +13,7 @@ import org.springframework.http.*;
 import org.springframework.stereotype.Service;
 import org.springframework.web.client.RestClient;
 import org.springframework.web.client.RestClientException;
+import org.springframework.web.client.RestClientResponseException;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
@@ -26,6 +27,7 @@ public class PostNordService {
     private final PostNordPayloadBuilder postNordPayloadBuilder;
     private final RestClient restClient;
     private final SafetyDeclarationAppender safetyDeclarationAppender;
+    private final CustomsFormMerger customsFormMerger;
 
     public GeneratedLabel generateLabel(LabelRequest labelRequest) {
         log.info("Generating label for orderId={}, serviceType={}", labelRequest.orderId(), labelRequest.serviceType());
@@ -51,6 +53,11 @@ public class PostNordService {
                     .body(payload)
                     .retrieve()
                     .body(PostNordLabelResponse.class);
+        } catch (RestClientResponseException e) {
+            // Bara svaret, aldrig e.getMessage(): där står adressen med API-nyckeln.
+            log.error("PostNord rejected orderId={}: {} {}",
+                    labelRequest.orderId(), e.getStatusCode(), e.getResponseBodyAsString());
+            throw new IllegalStateException("PostNord said no: " + e.getResponseBodyAsString(), e);
         } catch (RestClientException e) {
             log.error("PostNord API call failed for orderId={}: {}", labelRequest.orderId(), e.getMessage());
             throw new IllegalStateException("PostNord API call failed - see logs for details.", e);
@@ -60,8 +67,10 @@ public class PostNordService {
         String trackingNumber = TrackingNumberExtractor.extract(response, labelData);
         log.info("Label generated successfully for orderId={}, serviceType={}, trackingNumber={}",
                 labelRequest.orderId(), labelRequest.serviceType(), trackingNumber);
-        String zpl = safetyDeclarationAppender.append(
-                labelData, CountryUtil.toIsoCode(labelRequest.countryName()), LocalDate.now());
+        String zpl = labelRequest.customs() != null
+                ? customsFormMerger.merge(labelData, labelRequest.customs(), LocalDate.now())
+                : safetyDeclarationAppender.append(
+                        labelData, CountryUtil.toIsoCode(labelRequest.countryName()), LocalDate.now());
         return new GeneratedLabel(zpl.getBytes(StandardCharsets.UTF_8), trackingNumber);
     }
 

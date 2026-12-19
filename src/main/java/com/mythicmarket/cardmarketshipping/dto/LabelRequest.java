@@ -1,5 +1,6 @@
 package com.mythicmarket.cardmarketshipping.dto;
 
+import jakarta.validation.Valid;
 import jakarta.validation.constraints.NotBlank;
 import jakarta.validation.constraints.Positive;
 
@@ -14,6 +15,7 @@ public record LabelRequest(
         @NotBlank String countryName,
         @NotBlank String orderId,
         @Positive int weightGrams,
-        @NotBlank String serviceType
+        @NotBlank String serviceType,
+        @Valid CustomsDetails customs // null inom EU
 ) {
 }
