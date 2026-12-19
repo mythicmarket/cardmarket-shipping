@@ -1,5 +1,6 @@
 package com.mythicmarket.cardmarketshipping.service;
 
+import com.mythicmarket.cardmarketshipping.config.LabelSettings;
 import com.mythicmarket.cardmarketshipping.dto.CustomsDetails;
 import org.junit.jupiter.api.Test;
 
@@ -21,7 +22,7 @@ class CustomsFormMergerTest {
     }
 
     private static String merge(int lengthMm, CustomsDetails customs) {
-        return new CustomsFormMerger(lengthMm, new SignatureImage("")).merge(LABEL + FORM, customs, DATE);
+        return new CustomsFormMerger(new LabelSettings(true, lengthMm), new SignatureImage("")).merge(LABEL + FORM, customs, DATE);
     }
 
     @Test
@@ -52,6 +53,6 @@ class CustomsFormMergerTest {
 
     @Test
     void leavesLabelWithoutSeparateFormAlone() {
-        assertEquals(LABEL, new CustomsFormMerger(190, new SignatureImage("")).merge(LABEL, customs(null, false), DATE));
+        assertEquals(LABEL, new CustomsFormMerger(new LabelSettings(true, 190), new SignatureImage("")).merge(LABEL, customs(null, false), DATE));
     }
 }

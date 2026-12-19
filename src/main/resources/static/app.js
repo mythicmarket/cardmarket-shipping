@@ -1,0 +1,435 @@
+'use strict';
+
+const $ = (selector) => document.querySelector(selector);
+
+// Bygger element utan innerHTML: namn och fel kommer utifrån.
+function el(tag, attributes = {}, ...children) {
+  const node = document.createElement(tag);
+  for (const [name, value] of Object.entries(attributes)) {
+    if (name === 'onclick') node.addEventListener('click', value);
+    else if (name === 'class') node.className = value;
+    else if (value !== null && value !== undefined && value !== false) node.setAttribute(name, value === true ? '' : value);
+  }
+  node.append(...children.filter((child) => child !== null && child !== undefined));
+  return node;
+}
+
+function icon(name) {
+  const svg = document.createElementNS('http://www.w3.org/2000/svg', 'svg');
+  svg.setAttribute('class', 'icon');
+  svg.setAttribute('aria-hidden', 'true');
+  const use = document.createElementNS('http://www.w3.org/2000/svg', 'use');
+  use.setAttribute('href', `#i-${name}`);
+  svg.append(use);
+  return svg;
+}
+
+async function api(method, path, body, type = 'application/json') {
+  const response = await fetch(`/api/app/${path}`, {
+    method,
+    headers: {'X-Cardmarket-Shipping': '1', ...(body === undefined ? {} : {'Content-Type': type})},
+    body: body === undefined ? undefined : (type === 'application/json' ? JSON.stringify(body) : body),
+  });
+  const text = await response.text();
+  let data = null;
+  try { data = text ? JSON.parse(text) : null; } catch { /* inte JSON */ }
+  if (!response.ok) throw new Error(data?.message || `Programmet svarade med fel ${response.status}.`);
+  return data;
+}
+
+let messageTimer;
+function say(text, isError = false) {
+  const box = $('#message');
+  box.hidden = true;
+  box.textContent = text;
+  box.classList.toggle('error', isError);
+  void box.offsetWidth; // startar om animationen
+  box.hidden = false;
+  clearTimeout(messageTimer);
+  messageTimer = setTimeout(() => { box.hidden = true; }, isError ? 8000 : 3500);
+}
+
+// Kör något från en knapp: låst under tiden, fel i klartext.
+async function run(button, working, action) {
+  const label = button.textContent;
+  button.disabled = true;
+  button.textContent = working;
+  try {
+    return await action();
+  } catch (error) {
+    say(error instanceof TypeError ? 'Programmet svarar inte. Starta Cardmarket Shipping igen.' : error.message, true);
+    return undefined;
+  } finally {
+    button.disabled = false;
+    button.textContent = label;
+  }
+}
+
+// ---------------------------------------------------------------- läget
+
+let status = null;
+let lastJson = '';
+let offline = false;
+let installingTo = null; // versionen vi väntar på medan programmet är stängt
+let installStarted = 0;
+let updatedTo = sessionStorage.getItem('updatedTo');
+sessionStorage.removeItem('updatedTo');
+
+async function refresh() {
+  try {
+    const next = await api('GET', 'status');
+    const cameBack = offline;
+    offline = false;
+    if (installingTo && next.update.phase === 'IDLE') {
+      if (next.update.currentVersion === installingTo) {
+        // Ny version, och därmed kanske ett nytt gränssnitt.
+        sessionStorage.setItem('updatedTo', installingTo);
+        location.reload();
+        return;
+      }
+      if (cameBack || next.update.error) installingTo = null;
+    }
+    const json = JSON.stringify(next);
+    if (json === lastJson && !cameBack) return;
+    lastJson = json;
+    status = next;
+  } catch (error) {
+    if (offline && !installingTo) return;
+    offline = true;
+  }
+  render();
+}
+
+function render() {
+  renderReady();
+  renderNotices();
+  if (!status) return;
+  renderLabels();
+  renderVersions();
+}
+
+function renderReady() {
+  const box = $('#ready');
+  let text = 'Redo att skriva ut';
+  let good = true;
+  if (offline) [text, good] = [installingTo ? 'Uppdaterar' : 'Programmet svarar inte', false];
+  else if (!status) return;
+  else if (status.missing.length) [text, good] = ['Inställningar saknas', false];
+  else if (status.testMode) [text, good] = ['Testläge, ingen frakt bokas', false];
+  else if (!status.printerEnabled) [text, good] = ['Direktutskrift avstängd', false];
+  else if (!status.printerFound) [text, good] = ['Skrivaren hittas inte', false];
+  box.classList.toggle('attention', !good);
+  const printer = !offline && status?.printerEnabled && status.printerName
+    ? el('span', {class: 'printer'}, status.printerName) : null;
+  box.replaceChildren(icon(good ? 'check' : 'warning'), el('strong', {}, text), ...(printer ? [printer] : []));
+}
+
+function notice({kind = '', symbol = 'warning', title, details = [], action = null}) {
+  return el('div', {class: `notice ${kind}`}, icon(symbol),
+    el('div', {class: 'body'}, el('p', {}, el('strong', {}, title)), ...details), action);
+}
+
+// Texten från releasen: rader med "- " blir en lista, resten stycken. Rubriker och länkar till GitHub hoppas över.
+function releaseNotes(text) {
+  const lines = (text || '').split(/\r?\n/).map((line) => line.trim())
+    .filter((line) => line && !line.startsWith('#') && !/^\*\*Full Changelog/i.test(line));
+  const nodes = [];
+  let list = null;
+  for (const line of lines.slice(0, 12)) {
+    const bullet = line.match(/^[-*]\s+(.*)$/);
+    if (bullet) {
+      if (!list) nodes.push(list = el('ul'));
+      list.append(el('li', {}, bullet[1]));
+    } else {
+      list = null;
+      nodes.push(el('p', {}, line));
+    }
+  }
+  return nodes;
+}
+
+function renderNotices() {
+  const notices = [];
+  if (installingTo && (offline || status?.update.phase === 'INSTALLING')) {
+    const slow = Date.now() - installStarted > 180000;
+    notices.push(notice({symbol: 'download', title: `Installerar version ${installingTo}`, details: [
+      el('p', {}, slow
+        ? 'Det tar längre tid än vanligt. Starta Cardmarket Shipping från startmenyn om inget händer.'
+        : 'Programmet stängs och startar igen av sig självt. Det brukar ta under en minut.')]}));
+  } else if (offline) {
+    notices.push(notice({kind: 'error', title: 'Programmet är inte igång',
+      details: [el('p', {}, 'Starta Cardmarket Shipping från startmenyn. Det här fönstret kopplar upp sig själv.')]}));
+  } else if (status) {
+    const {update, userscript, missing, testMode} = status;
+    if (updatedTo) {
+      notices.push(notice({symbol: 'check', title: `Uppdaterat till version ${updatedTo}`,
+        action: el('button', {type: 'button', onclick: () => { updatedTo = null; renderNotices(); }}, 'Stäng')}));
+    }
+    if (update.phase === 'DOWNLOADING') {
+      notices.push(notice({symbol: 'download', title: `Hämtar version ${update.available}`,
+        details: [el('progress', {max: 100, value: update.percent, 'aria-label': 'Hämtat'})]}));
+    } else if (update.available) {
+      notices.push(notice({symbol: 'download', title: `Version ${update.available} finns`,
+        details: releaseNotes(update.notes),
+        action: update.canInstall
+          ? el('button', {type: 'button', class: 'primary', onclick: install}, 'Uppdatera nu') : null}));
+    }
+    if (update.error) notices.push(notice({kind: 'error', title: update.error}));
+    if (missing.length) {
+      notices.push(notice({title: 'Några uppgifter saknas innan du kan skriva ut',
+        details: [el('p', {}, `Fyll i ${missing.join(', ')}.`)],
+        action: el('button', {type: 'button', onclick: () => show('settings')}, 'Öppna inställningar')}));
+    }
+    if (testMode && !missing.length) {
+      notices.push(notice({title: 'Testläget är på, etiketterna går inte att skicka',
+        action: el('button', {type: 'button', onclick: () => show('settings')}, 'Öppna inställningar')}));
+    }
+    if (userscript.outdated) {
+      notices.push(notice({title: `Knappen på Cardmarket är gammal (${userscript.installed}, nyaste är ${userscript.latest})`,
+        details: [el('p', {}, 'Sidan som öppnas är Tampermonkeys. Tryck på Uppdatera där.')],
+        action: el('button', {type: 'button', onclick: openUserscript}, 'Uppdatera knappen')}));
+    }
+  }
+  $('#notices').replaceChildren(...notices);
+}
+
+async function install() {
+  const version = status.update.available;
+  installingTo = version;
+  installStarted = Date.now();
+  try {
+    await api('POST', 'update/install');
+  } catch (error) {
+    installingTo = null;
+    say(error.message, true);
+  }
+  refresh();
+}
+
+async function openUserscript(event) {
+  await run(event.currentTarget, 'Öppnar…', () => api('POST', 'userscript/open'));
+}
+
+// ---------------------------------------------------------------- etiketterna
+
+const dayFormat = new Intl.DateTimeFormat('sv-SE', {weekday: 'long', day: 'numeric', month: 'long'});
+const timeFormat = new Intl.DateTimeFormat('sv-SE', {hour: '2-digit', minute: '2-digit'});
+
+function dayName(date) {
+  const start = (d) => new Date(d.getFullYear(), d.getMonth(), d.getDate()).getTime();
+  const days = Math.round((start(new Date()) - start(date)) / 86400000);
+  if (days === 0) return 'I dag';
+  if (days === 1) return 'I går';
+  const text = dayFormat.format(date);
+  return text[0].toUpperCase() + text.slice(1);
+}
+
+function renderLabels() {
+  const query = $('#search').value.trim().toLowerCase();
+  const all = status.labels;
+  const labels = all.filter((label) => !query || [label.recipient, label.orderId, label.trackingNumber, label.city, label.country]
+    .some((value) => (value || '').toLowerCase().includes(query)));
+  $('#search').hidden = all.length === 0;
+  $('#labels-note').hidden = all.length === 0;
+
+  if (!all.length) { $('#labels').replaceChildren(emptyState()); return; }
+  if (!labels.length) {
+    $('#labels').replaceChildren(el('div', {class: 'empty'}, el('p', {}, `Ingen etikett matchar "${$('#search').value.trim()}".`)));
+    return;
+  }
+  const nodes = [];
+  let day = null;
+  let body = null;
+  for (const label of labels) {
+    const name = dayName(new Date(label.time));
+    if (name !== day) {
+      day = name;
+      body = el('tbody');
+      nodes.push(el('h2', {class: 'day'}, name), el('table', {'aria-label': `Etiketter ${name}`}, body));
+    }
+    body.append(row(label));
+  }
+  $('#labels').replaceChildren(...nodes);
+}
+
+function row(label) {
+  const order = label.orderId.startsWith('svm-') ? `SvenskaMagic ${label.orderId.slice(4)}` : label.orderId;
+  const canOpen = /^(svm-)?\d+$/.test(label.orderId);
+  return el('tr', {},
+    el('td', {class: 'c-time'}, timeFormat.format(new Date(label.time))),
+    el('td', {}, el('span', {class: 'name'}, label.recipient), el('small', {}, `${label.city}, ${label.country}`)),
+    el('td', {class: 'c-order number'},
+      canOpen ? el('button', {type: 'button', class: 'link', title: 'Öppna ordern i webbläsaren', onclick: () =>
+        api('POST', `labels/${label.id}/open-order`).catch((error) => say(error.message, true))}, order) : order,
+      el('small', {}, label.trackingNumber || label.service)),
+    el('td', {class: 'c-state', colspan: label.outcome === 'FAILED' ? 2 : null}, ...state(label)),
+    label.outcome === 'FAILED' ? null : el('td', {class: 'c-do'},
+      el('button', {type: 'button', onclick: (event) => printAgain(event.currentTarget, label)},
+        label.outcome === 'PRINTED' ? 'Skriv ut igen' : 'Skriv ut')));
+}
+
+function state(label) {
+  const parts = {
+    PRINTED: ['ok', 'check', 'Utskriven'],
+    SENT_TO_BROWSER: ['warn', 'warning', label.error ? 'Bokad, ej utskriven' : 'Nedladdad'],
+    FAILED: ['bad', 'cross', 'Ingen etikett'],
+  }[label.outcome];
+  return [
+    el('span', {class: `state ${parts[0]}`}, icon(parts[1]), el('span', {}, parts[2], ' ',
+      label.testMode ? el('span', {class: 'tag'}, 'Test') : null)),
+    ...(label.error ? [el('p', {class: 'error-text', title: label.error}, label.error)] : []),
+  ];
+}
+
+async function printAgain(button, label) {
+  const done = await run(button, 'Skriver ut…', async () => { await api('POST', `labels/${label.id}/print`); return true; });
+  if (done) say(`Etiketten till ${label.recipient} är skickad till skrivaren.`);
+  refresh();
+}
+
+function emptyState() {
+  return el('div', {class: 'empty'},
+    el('h2', {}, 'Här hamnar etiketterna du skriver ut'),
+    el('ol', {},
+      el('li', {}, 'Öppna en betald order på Cardmarket.'),
+      el('li', {}, 'Tryck på "Generate Label" under adressen.'),
+      el('li', {}, 'Etiketten skrivs ut och spårningsnumret fylls i på ordern.')),
+    el('p', {}, 'Ser du ingen knapp på ordern? ',
+      el('button', {type: 'button', class: 'link', onclick: openUserscript}, 'Installera den i Tampermonkey')));
+}
+
+// ---------------------------------------------------------------- inställningar
+
+const form = $('#settings');
+const texts = ['senderName', 'senderStreet', 'senderZipCode', 'senderCity', 'senderEori', 'customerNumber', 'issuerCode', 'applicationId'];
+const checks = ['printerEnabled', 'safetyDeclaration', 'testMode'];
+let saved = null;
+
+function readForm() {
+  const values = {printerName: form.printerName.value, labelLengthMm: Number(form.labelLengthMm.value), apiKey: form.apiKey.value.trim() || null};
+  for (const name of texts) values[name] = form[name].value.trim();
+  for (const name of checks) values[name] = form[name].checked;
+  return values;
+}
+
+function fillForm(page) {
+  const {settings, printers} = page;
+  const names = [...printers];
+  if (settings.printerName && !names.includes(settings.printerName)) names.unshift(settings.printerName);
+  form.printerName.replaceChildren(
+    ...(settings.printerName ? [] : [el('option', {value: ''}, 'Välj skrivare')]),
+    ...names.map((name) => el('option', {value: name}, printers.includes(name) ? name : `${name} (hittas inte)`)));
+  form.printerName.value = settings.printerName;
+  form.labelLengthMm.value = settings.labelLengthMm;
+  for (const name of texts) form[name].value = settings[name];
+  for (const name of checks) form[name].checked = settings[name];
+  form.apiKey.value = '';
+  $('#api-key-state').textContent = settings.apiKeySet ? 'Sparad. Lämna tomt för att behålla den.' : 'Saknas';
+  $('#autostart').checked = page.autostart;
+  $('#autostart-row').hidden = !page.autostartSupported;
+  showSignature(page.hasSignature);
+  saved = JSON.stringify(readForm());
+  markDirty();
+}
+
+function showSignature(exists) {
+  $('#signature').hidden = !exists;
+  $('#no-signature').hidden = exists;
+  $('#pick-signature').textContent = exists ? 'Byt bild' : 'Välj bild';
+  if (exists) $('#signature').src = `/api/app/signature?${Date.now()}`;
+}
+
+function isDirty() {
+  return saved !== null && JSON.stringify(readForm()) !== saved;
+}
+
+function markDirty() {
+  $('#savebar').hidden = !isDirty();
+}
+
+async function loadSettings() {
+  try {
+    fillForm(await api('GET', 'settings'));
+  } catch (error) {
+    say('Inställningarna gick inte att läsa. Är programmet igång?', true);
+  }
+}
+
+form.addEventListener('input', markDirty);
+form.addEventListener('submit', async (event) => {
+  event.preventDefault();
+  const page = await run(form.querySelector('[type=submit]'), 'Sparar…', () => api('PUT', 'settings', readForm()));
+  if (!page) return;
+  fillForm(page);
+  say('Inställningarna är sparade.');
+  refresh();
+});
+$('#undo').addEventListener('click', loadSettings);
+
+$('#test-print').addEventListener('click', async (event) => {
+  if (isDirty()) { say('Spara ändringarna först, testetiketten använder de sparade inställningarna.', true); return; }
+  const done = await run(event.currentTarget, 'Skriver ut…', async () => { await api('POST', 'test-print'); return true; });
+  if (done) say('Testetiketten är skickad till skrivaren.');
+});
+
+$('#pick-signature').addEventListener('click', () => $('#signature-file').click());
+$('#signature-file').addEventListener('change', async (event) => {
+  const file = event.currentTarget.files[0];
+  event.currentTarget.value = '';
+  if (!file) return;
+  const done = await run($('#pick-signature'), 'Sparar…', async () => { await api('PUT', 'signature', file, file.type); return true; });
+  if (done) { showSignature(true); say('Namnteckningen är sparad.'); }
+});
+
+$('#autostart').addEventListener('change', async (event) => {
+  const box = event.currentTarget;
+  try {
+    await api('PUT', 'autostart', {enabled: box.checked});
+  } catch (error) {
+    box.checked = !box.checked;
+    say(error.message, true);
+  }
+});
+
+$('#check-update').addEventListener('click', async (event) => {
+  const next = await run(event.currentTarget, 'Söker…', () => api('POST', 'update/check'));
+  if (!next) return;
+  await refresh();
+  if (!next.update.error) say(next.update.available ? `Version ${next.update.available} finns.` : 'Du har den senaste versionen.');
+});
+$('#open-script').addEventListener('click', openUserscript);
+$('#open-logs').addEventListener('click', (event) => run(event.currentTarget, 'Öppnar…', () => api('POST', 'open-logs')));
+
+function renderVersions() {
+  const {update, userscript} = status;
+  $('#app-version').textContent = update.currentVersion;
+  $('#script-version').textContent = userscript.installed
+    ? `${userscript.installed}${userscript.outdated ? `, nyaste är ${userscript.latest}` : ''}`
+    : 'Syns här när du öppnat en order på Cardmarket';
+}
+
+// ---------------------------------------------------------------- vyer
+
+function show(view) {
+  for (const button of document.querySelectorAll('[data-view]')) {
+    if (button.dataset.view === view) button.setAttribute('aria-current', 'page');
+    else button.removeAttribute('aria-current');
+  }
+  $('#view-labels').hidden = view !== 'labels';
+  $('#view-settings').hidden = view !== 'settings';
+  // Osparade ändringar ligger kvar om man byter vy fram och tillbaka.
+  if (view === 'settings' && !isDirty()) loadSettings();
+  window.scrollTo(0, 0);
+}
+
+for (const button of document.querySelectorAll('[data-view]')) {
+  button.addEventListener('click', () => show(button.dataset.view));
+}
+$('#search').addEventListener('input', () => status && renderLabels());
+
+async function loop() {
+  if (!document.hidden || installingTo) await refresh();
+  setTimeout(loop, installingTo || (status && status.update.phase !== 'IDLE') ? 700 : 2000);
+}
+document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+loop();

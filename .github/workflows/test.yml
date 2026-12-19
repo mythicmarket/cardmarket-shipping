@@ -7,7 +7,6 @@ on:
   pull_request:
 
 jobs:
-  # Unit tests that need no .env (contextLoads needs PostNord settings and is left out).
   unit:
     runs-on: ubuntu-latest
     steps:
@@ -18,4 +17,4 @@ jobs:
           distribution: 'temurin'
           cache: 'maven'
       - name: Compile and run unit tests
-        run: mvn -B test -Dtest='!CardmarketShippingApplicationTests' -Dsurefire.failIfNoSpecifiedTests=false
+        run: mvn -B test

@@ -6,7 +6,6 @@ import lombok.extern.slf4j.Slf4j;
 import org.springframework.boot.context.properties.ConfigurationProperties;
 import org.springframework.context.annotation.Configuration;
 
-import java.io.File;
 import java.util.HashMap;
 import java.util.List;
 import java.util.Map;
@@ -56,10 +55,6 @@ public class PostNordConfig {
 
     @PostConstruct
     public void validateEnv() {
-        if (!new File(".env").exists()) {
-            log.warn(".env file not found in working directory '{}' — configuration may be incomplete", new File(".").getAbsolutePath());
-        }
-
         checkProperty(apiKey, "postnord.api-key");
         checkProperty(issuerCode, "postnord.issuer-code");
         checkProperty(customerNumber, "postnord.customer-number");

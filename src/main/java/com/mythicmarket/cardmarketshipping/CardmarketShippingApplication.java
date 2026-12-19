@@ -1,6 +1,6 @@
 package com.mythicmarket.cardmarketshipping;
 
-import org.springframework.boot.SpringApplication;
+import com.mythicmarket.cardmarketshipping.app.Launcher;
 import org.springframework.boot.autoconfigure.SpringBootApplication;
 import org.springframework.context.annotation.Bean;
 import org.springframework.http.client.SimpleClientHttpRequestFactory;
@@ -12,7 +12,7 @@ import java.time.Duration;
 public class CardmarketShippingApplication {
 
     public static void main(String[] args) {
-        SpringApplication.run(CardmarketShippingApplication.class, args);
+        Launcher.launch(CardmarketShippingApplication.class, args);
     }
 
     @Bean

@@ -107,7 +107,7 @@ public class PostNordPayloadBuilder {
         }
         String eori = config.getSender().getEori();
         if (eori == null || eori.isBlank()) {
-            throw new IllegalArgumentException("SENDER_EORI is missing in .env, it is required on the CN22");
+            throw new IllegalArgumentException("EORI-nummer saknas, det krävs på tulldeklarationen. Fyll i det i Cardmarket Shipping under Inställningar.");
         }
         GrossWeight weight = new GrossWeight(customs.weightGrams() / 1000.0, "KGM");
         Money value = new Money(customs.value(), customs.currency());

@@ -1,38 +1,43 @@
 app:
   github-repo: mythicmarket/cardmarket-shipping
   update-check-enabled: true
+  release-url: https://api.github.com/repos/${app.github-repo}/releases/latest
+  userscript-url: https://raw.githubusercontent.com/${app.github-repo}/main/cardmarket-postnord-label.user.js
 
 spring:
-  config:
-    import: optional:file:.env[.properties]
   application:
     name: cardmarket-shipping
   web:
+    resources:
+      cache:
+        cachecontrol:
+          no-cache: true # annars kan fönstret visa förra versionens gränssnitt efter en uppdatering
     error:
       include-message: always # så att knappen på ordersidan kan visa felet
 server:
   port: 8081
+  address: 127.0.0.1 # aldrig åtkomlig från andra datorer på nätverket
 
 logging:
   file:
-    name: logs/cardmarket-shipping.log
+    name: ${app.data-dir:.}/logs/cardmarket-shipping.log
   logback:
     rollingpolicy:
       max-file-size: 5MB
       max-history: 5
 
 postnord:
-  apiKey: ${POSTNORD_API_KEY}
-  issuerCode: ${POSTNORD_ISSUER_CODE}
-  customerNumber: ${POSTNORD_CUSTOMER_NUMBER}
+  apiKey: ${POSTNORD_API_KEY:}
+  issuerCode: ${POSTNORD_ISSUER_CODE:}
+  customerNumber: ${POSTNORD_CUSTOMER_NUMBER:}
 
   application:
-    applicationId: ${POSTNORD_APPLICATION_ID}
+    applicationId: ${POSTNORD_APPLICATION_ID:}
     name: "Cardmarket Shipping"
     version: "1.0"
 
-  url: ${POSTNORD_URL}
-  urlParams: ${POSTNORD_URL_PARAMS}
+  url: ${POSTNORD_URL:https://api2.postnord.com/rest/shipment/v3/edi/labels/zpl?apikey=}
+  urlParams: ${POSTNORD_URL_PARAMS:&labelType=small}
 
   serviceCodes:
     UX: # 1:a-klass brev inrikes, Brev utrikes förstaklass
@@ -55,13 +60,13 @@ postnord:
         - "Tracked Letter"
 
   defaultPackageType: "EN" # PostNord package type code EN = envelope/letter
-  testMode: ${POSTNORD_TEST_MODE} # set to false for production
+  testMode: ${POSTNORD_TEST_MODE:false} # set to false for production
 
   sender:
-    name: ${SENDER_NAME}
-    street: ${SENDER_STREET}
-    zipCode: ${SENDER_ZIP_CODE}
-    city: ${SENDER_CITY}
+    name: ${SENDER_NAME:}
+    street: ${SENDER_STREET:}
+    zipCode: ${SENDER_ZIP_CODE:}
+    city: ${SENDER_CITY:}
     countryCode: "SE"
     # EORI-nummer (SE + organisationsnummer), krävs på tulldeklarationen utanför EU
     eori: ${SENDER_EORI:}
@@ -71,9 +76,9 @@ labels:
   safety-declaration-enabled: ${SAFETY_DECLARATION_ENABLED:true}
   # Etiketternas längd i mm; deklarationen hamnar längst ner
   length-mm: ${LABEL_LENGTH_MM:190}
-  # Namnteckning som bild (PNG/JPG), sökväg relativt programmets mapp
+  # Namnteckning som bild (PNG/JPG), sökväg relativt datamappen
   signature-image: ${SIGNATURE_IMAGE:signature.png}
 
 printer:
-  name: ${PRINTER_NAME}
-  enabled: ${PRINTER_ENABLED}
+  name: ${PRINTER_NAME:}
+  enabled: ${PRINTER_ENABLED:true}

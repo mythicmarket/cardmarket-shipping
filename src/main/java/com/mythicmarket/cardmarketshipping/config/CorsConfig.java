@@ -9,7 +9,7 @@ public class CorsConfig implements WebMvcConfigurer {
 
     @Override
     public void addCorsMappings(CorsRegistry registry) {
-        registry.addMapping("/api/**")
+        registry.addMapping("/api/labels/**")
                 .allowedOrigins(
                         "https://www.cardmarket.com",
                         "http://localhost:8081"

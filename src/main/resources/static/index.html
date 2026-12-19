@@ -1,0 +1,127 @@
+<!doctype html>
+<html lang="sv">
+<head>
+  <meta charset="utf-8">
+  <meta name="viewport" content="width=device-width, initial-scale=1">
+  <title>Cardmarket Shipping</title>
+  <link rel="icon" href="ikon.png" type="image/png">
+  <link rel="stylesheet" href="app.css">
+  <script src="app.js" defer></script>
+</head>
+<body>
+<svg class="sprite" aria-hidden="true">
+  <symbol id="i-check" viewBox="0 0 16 16"><path d="M3 8.5 6.5 12 13 4.5"/></symbol>
+  <symbol id="i-warning" viewBox="0 0 16 16"><path d="M8 2 14.5 13.5h-13zM8 6.5v3.2M8 11.6v.1"/></symbol>
+  <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></symbol>
+  <symbol id="i-cross" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+</svg>
+
+<header class="top">
+  <nav aria-label="Huvudmeny">
+    <button type="button" data-view="labels" aria-current="page">Etiketter</button>
+    <button type="button" data-view="settings">Inställningar</button>
+  </nav>
+  <p class="ready" id="ready" role="status"></p>
+</header>
+
+<div id="notices" class="notices"></div>
+
+<main>
+  <section id="view-labels" aria-labelledby="labels-title">
+    <div class="head">
+      <h1 id="labels-title">Etiketter</h1>
+      <input type="search" id="search" placeholder="Sök namn, order eller spårning" aria-label="Sök bland etiketterna">
+    </div>
+    <div id="labels"></div>
+    <p class="footnote" id="labels-note">Etiketterna sparas på den här datorn i 30 dagar. En utskrift till bokar ingen ny frakt.</p>
+  </section>
+
+  <section id="view-settings" aria-labelledby="settings-title" hidden>
+    <h1 id="settings-title">Inställningar</h1>
+    <form id="settings" autocomplete="off" novalidate>
+      <fieldset>
+        <legend>Skrivare</legend>
+        <div class="fields">
+          <label class="wide">Skrivare
+            <select name="printerName"></select>
+          </label>
+          <label>Etikettens längd (mm)
+            <input name="labelLengthMm" type="number" min="50" max="500" step="1">
+          </label>
+          <label class="check wide"><input name="printerEnabled" type="checkbox">
+            <span>Skriv ut direkt<small>Avstängt: etiketten laddas ner i webbläsaren istället.</small></span></label>
+          <div class="wide"><button type="button" id="test-print">Skriv ut testetikett</button></div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Avsändare</legend>
+        <div class="fields">
+          <label class="wide">Namn <input name="senderName" type="text"></label>
+          <label class="wide">Gata <input name="senderStreet" type="text"></label>
+          <label>Postnummer <input name="senderZipCode" type="text"></label>
+          <label>Ort <input name="senderCity" type="text"></label>
+          <label class="wide">EORI-nummer <small>Krävs på tulldeklarationen utanför EU</small>
+            <input name="senderEori" type="text"></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Deklarationer</legend>
+        <div class="fields">
+          <label class="check wide"><input name="safetyDeclaration" type="checkbox">
+            <span>Säkerhetsdeklaration på brev inom EU<small>Skrivs längst ner på etiketten.</small></span></label>
+          <div class="wide signature">
+            <span class="label-text">Namnteckning</span>
+            <div class="signature-row">
+              <img id="signature" alt="Din namnteckning" hidden>
+              <span id="no-signature">Ingen bild vald</span>
+              <button type="button" id="pick-signature">Byt bild</button>
+              <input type="file" id="signature-file" accept="image/png,image/jpeg" hidden>
+            </div>
+          </div>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>PostNord</legend>
+        <div class="fields">
+          <label class="wide">API-nyckel <small id="api-key-state"></small>
+            <input name="apiKey" type="password" autocomplete="new-password" spellcheck="false"></label>
+          <label>Kundnummer <input name="customerNumber" type="text"></label>
+          <label>Issuer code <input name="issuerCode" type="text"></label>
+          <label>Applikations-id <input name="applicationId" type="text" inputmode="numeric"></label>
+          <label class="check wide"><input name="testMode" type="checkbox">
+            <span>Testläge<small>PostNord kontrollerar uppgifterna men bokar ingen frakt. Etiketten går inte att skicka.</small></span></label>
+        </div>
+      </fieldset>
+
+      <fieldset>
+        <legend>Program</legend>
+        <div class="fields">
+          <label class="check wide" id="autostart-row"><input id="autostart" type="checkbox">
+            <span>Starta när datorn startar<small>Ligger vid klockan tills du behöver det.</small></span></label>
+          <dl class="wide versions">
+            <div><dt>Program</dt><dd id="app-version"></dd></div>
+            <div><dt>Knappen på Cardmarket</dt><dd id="script-version"></dd></div>
+          </dl>
+          <div class="wide actions">
+            <button type="button" id="check-update">Sök efter uppdatering</button>
+            <button type="button" id="open-script">Installera om knappen</button>
+            <button type="button" id="open-logs">Visa loggar</button>
+          </div>
+        </div>
+      </fieldset>
+
+      <div class="savebar" id="savebar" hidden>
+        <span>Du har ändringar som inte är sparade.</span>
+        <button type="button" id="undo">Ångra</button>
+        <button type="submit" class="primary">Spara</button>
+      </div>
+    </form>
+  </section>
+</main>
+
+<div id="message" class="message" role="alert" hidden></div>
+</body>
+</html>

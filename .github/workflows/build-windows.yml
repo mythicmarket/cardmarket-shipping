@@ -1,76 +1,88 @@
-name: Build Windows Exe
+name: Build Windows installer
 
 on:
   push:
     tags:
       - 'v*'
   workflow_dispatch:
+  # Grenar som ändrar paketeringen eller programmet runt servern provinstalleras innan de slås ihop.
+  pull_request:
 
 jobs:
-  # Full jpackage build + GitHub Release on version tags; artifact-only on manual dispatch.
-  release:
-    name: Build & Release
+  # Bygger installationsfilen och provar den på riktigt: installera, starta, uppdatera, avinstallera.
+  build:
+    name: Build and try out
     runs-on: windows-2025
-    if: startsWith(github.ref, 'refs/tags/v') || github.event_name == 'workflow_dispatch'
     permissions:
-      contents: write
-    env:
-      FORCE_JAVASCRIPT_ACTIONS_TO_NODE24: true
-
+      contents: read
     steps:
-      - name: Checkout code
-        uses: actions/checkout@v5
-
-      - name: Set up JDK 25
-        uses: actions/setup-java@v5
+      - uses: actions/checkout@v5
+      - uses: actions/setup-java@v5
         with:
           java-version: '25'
           distribution: 'temurin'
           cache: 'maven'
 
-      # Read version from pom.xml so jpackage and the release tag stay in sync.
-      - name: Extract version
+      - name: Version and release notes
         id: version
-        run: echo "VERSION=$(mvn help:evaluate -Dexpression=project.version -q -DforceStdout)" >> $GITHUB_OUTPUT
-        shell: bash
-
-      # Produces target/cardmarket-shipping.jar (fat JAR with embedded Tomcat).
-      # build-info goal runs automatically and embeds the version into the JAR.
-      - name: Build fat JAR
-        run: mvn package -DskipTests
-        shell: bash
-
-      # Bundles the JAR + a self-contained JRE into a Windows app image.
-      # No Java installation is required on the target PC.
-      - name: Package with jpackage
-        run: |
-          jpackage \
-            --input target \
-            --main-jar cardmarket-shipping.jar \
-            --name CardmarketShipping \
-            --app-version ${{ steps.version.outputs.VERSION }} \
-            --type app-image \
-            --java-options "-Dfile.encoding=UTF-8" \
-            --win-console \
-            --dest dist
-        shell: bash
-
-      # Zip the entire app folder so it can be downloaded as a single file.
-      - name: Zip app image
-        run: Compress-Archive -Path dist\CardmarketShipping -DestinationPath CardmarketShipping-windows.zip
         shell: pwsh
+        run: |
+          $version = (mvn -B help:evaluate '-Dexpression=project.version' -q -DforceStdout).Trim()
+          "VERSION=$version" >> $env:GITHUB_OUTPUT
+          if ($env:GITHUB_REF -like 'refs/tags/*' -and $env:GITHUB_REF_NAME -ne "v$version") {
+            throw "Taggen $env:GITHUB_REF_NAME stämmer inte med version $version i pom.xml"
+          }
+          # Avsnittet "## <version>" i NYHETER.md blir texten som programmet visar vid uppdatering.
+          $text = Get-Content NYHETER.md -Raw
+          $match = [regex]::Match($text, "(?ms)^## $([regex]::Escape($version))\b[^\n]*\n(.*?)(?=^## |\z)")
+          if (-not $match.Success) { throw "NYHETER.md saknar avsnittet ## $version" }
+          New-Item -ItemType Directory -Force dist | Out-Null
+          $match.Groups[1].Value.Trim() | Set-Content dist/nyheter.md -Encoding utf8
 
-      - name: Upload artifact
+      - name: Build installer
+        shell: pwsh
+        run: ./packaging/bygg.ps1
+
+      - name: Build a later version to update to
+        shell: pwsh
+        run: ./packaging/bygg.ps1 -Version 99.0.0 -Ut prov
+
+      - name: Install, run, update and uninstall
+        shell: pwsh
+        run: >
+          ./packaging/testa-installation.ps1
+          -Nu (Resolve-Path dist/CardmarketShipping-${{ steps.version.outputs.VERSION }}.msi)
+          -NuVersion ${{ steps.version.outputs.VERSION }}
+          -Nasta (Resolve-Path prov/CardmarketShipping-99.0.0.msi) -NastaVersion 99.0.0
+
+      - name: Keep logs and screenshot
+        if: always()
         uses: actions/upload-artifact@v5
         with:
-          name: CardmarketShipping-windows
-          path: CardmarketShipping-windows.zip
+          name: provinstallation
+          path: ${{ runner.temp }}/spar
+          retention-days: 14
+
+      - uses: actions/upload-artifact@v5
+        with:
+          name: CardmarketShipping
+          path: dist
           retention-days: 30
 
-      # Only publish a GitHub Release when triggered by a version tag (e.g. v1.0.1).
-      # Manual workflow_dispatch runs upload the artifact above but do not create a release.
-      - name: Create GitHub Release
-        if: startsWith(github.ref, 'refs/tags/v')
-        uses: softprops/action-gh-release@v2
+  # Bara för versionstaggar, och bara om provinstallationen gick bra.
+  release:
+    name: Release
+    needs: build
+    if: startsWith(github.ref, 'refs/tags/v')
+    runs-on: ubuntu-latest
+    permissions:
+      contents: write
+    steps:
+      - uses: actions/download-artifact@v5
         with:
-          files: CardmarketShipping-windows.zip
+          name: CardmarketShipping
+          path: dist
+      - uses: softprops/action-gh-release@v2
+        with:
+          files: dist/*.msi
+          body_path: dist/nyheter.md

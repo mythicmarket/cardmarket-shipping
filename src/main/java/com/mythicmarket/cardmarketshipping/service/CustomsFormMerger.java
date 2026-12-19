@@ -1,8 +1,9 @@
 package com.mythicmarket.cardmarketshipping.service;
 
 import com.mythicmarket.cardmarketshipping.dto.CustomsDetails;
+import com.mythicmarket.cardmarketshipping.config.LabelSettings;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
@@ -14,6 +15,7 @@ import java.util.regex.Pattern;
  * samma etikett, under en klipplinje, och får datum och namnteckning.
  */
 @Component
+@RequiredArgsConstructor
 @Slf4j
 public class CustomsFormMerger {
 
@@ -35,13 +37,8 @@ public class CustomsFormMerger {
     private static final Pattern FORMAT_COMMANDS = Pattern.compile("\\^XA|\\^XZ|\\^LL\\d+");
     private static final Pattern FIELD_ORIGIN = Pattern.compile("(\\^F[OT]\\d+(?:\\.\\d+)?,)(\\d+)");
 
-    private final int stockLengthDots;
+    private final LabelSettings settings;
     private final SignatureImage signatureImage;
-
-    public CustomsFormMerger(@Value("${labels.length-mm:190}") int stockLengthMm, SignatureImage signatureImage) {
-        this.stockLengthDots = stockLengthMm * SafetyDeclarationAppender.DOTS_PER_MM;
-        this.signatureImage = signatureImage;
-    }
 
     public String merge(String zpl, CustomsDetails customs, LocalDate date) {
         int start = zpl == null ? -1 : zpl.indexOf(FORM_START);
@@ -57,7 +54,7 @@ public class CustomsFormMerger {
         int formHeight = SafetyDeclarationAppender.labelLength(form);
         // Längst ner på etiketten, men aldrig ovanpå fraktsedeln.
         int top = Math.max(SafetyDeclarationAppender.labelLength(label) + GAP,
-                stockLengthDots - BOTTOM_MARGIN - formHeight);
+                settings.getLengthMm() * SafetyDeclarationAppender.DOTS_PER_MM - BOTTOM_MARGIN - formHeight);
 
         StringBuilder result = new StringBuilder(
                 SafetyDeclarationAppender.withLabelLength(label, top + formHeight));

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.16
+// @version      1.17
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -12,7 +12,11 @@
 // ==/UserScript==
 (function () {
     'use strict';
-    const BACKEND_URL = 'http://localhost:8081/api/labels/generate';
+    const SERVER_URL = 'http://localhost:8081/api/labels';
+    const BACKEND_URL = `${SERVER_URL}/generate`;
+    // Tells the app which version is installed here, so it can say when there is a newer one.
+    const HEADERS = {'Content-Type': 'application/json', 'X-Userscript-Version': GM_info.script.version};
+    const NOT_RUNNING = 'Cardmarket Shipping är inte igång. Starta programmet från startmenyn och försök igen.';
     const DEFAULT_WEIGHT_GRAMS = 50; // fallback only, used if Cardmarket doesn't render a "(max. Ng)" hint
     const BUTTON_ID = 'postnord-label-btn';
     // Postal code format per shipping country, matched against the combined
@@ -231,6 +235,11 @@
         else form.submit();
     }
 
+    // Sent when the button appears. Older servers and a closed app simply don't answer.
+    function sayHello() {
+        GM_xmlhttpRequest({method: 'POST', url: `${SERVER_URL}/hello`, headers: HEADERS, onerror: () => {}});
+    }
+
     function readHeader(rawHeaders, name) {
         const line = (rawHeaders || '').split(/\r?\n/)
             .find(l => l.toLowerCase().startsWith(name.toLowerCase() + ':'));
@@ -268,6 +277,7 @@
             font-size: 13px;
             display: block;
         `;
+        sayHello();
         btn.onclick = () => {
             let data;
             try {
@@ -282,7 +292,7 @@
             GM_xmlhttpRequest({
                 method: 'POST',
                 url: BACKEND_URL,
-                headers: {'Content-Type': 'application/json'},
+                headers: HEADERS,
                 data: JSON.stringify(data),
                 responseType: 'blob',
                 onload: async (res) => {
@@ -320,7 +330,7 @@
                 onerror: (err) => {
                     console.error('Backend unreachable:', err);
                     setButtonState(btn, 'error');
-                    alert('Could not reach the backend. Is the app running?');
+                    alert(NOT_RUNNING);
                 }
             });
         };
@@ -413,6 +423,7 @@
         const tracking = document.createElement('span');
         tracking.style.cssText = 'font-size:13px;';
 
+        sayHello();
         btn.onclick = () => {
             let data;
             try {
@@ -429,7 +440,7 @@
             GM_xmlhttpRequest({
                 method: 'POST',
                 url: BACKEND_URL,
-                headers: {'Content-Type': 'application/json'},
+                headers: HEADERS,
                 data: JSON.stringify(data),
                 responseType: 'blob',
                 onload: async (res) => {
@@ -460,7 +471,7 @@
                 onerror: (err) => {
                     console.error('Backend unreachable:', err);
                     setButtonState(btn, 'error');
-                    alert('Could not reach the backend. Is the app running?');
+                    alert(NOT_RUNNING);
                 }
             });
         };

@@ -38,3 +38,5 @@ buttonMTG.md
 curl.txt
 /logs/
 signature.*
+/dist/
+/prov/

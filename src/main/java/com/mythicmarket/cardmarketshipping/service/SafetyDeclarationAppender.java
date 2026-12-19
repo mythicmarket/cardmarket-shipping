@@ -1,7 +1,8 @@
 package com.mythicmarket.cardmarketshipping.service;
 
+import com.mythicmarket.cardmarketshipping.config.LabelSettings;
+import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
-import org.springframework.beans.factory.annotation.Value;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
@@ -15,6 +16,7 @@ import java.util.regex.Pattern;
  * signaturen läses från en bildfil om den finns. Etiketten förlängs med {@code ^LL}.
  */
 @Component
+@RequiredArgsConstructor
 @Slf4j
 public class SafetyDeclarationAppender {
 
@@ -49,21 +51,11 @@ public class SafetyDeclarationAppender {
     private static final Pattern LABEL_LENGTH = Pattern.compile("\\^LL(\\d+)");
     private static final Pattern FIELD_ORIGIN_Y = Pattern.compile("\\^F[OT]\\d+(?:\\.\\d+)?,(\\d+)");
 
-    private final boolean enabled;
-    private final int stockLengthDots;
+    private final LabelSettings settings;
     private final SignatureImage signatureImage;
 
-    public SafetyDeclarationAppender(
-            @Value("${labels.safety-declaration-enabled:true}") boolean enabled,
-            @Value("${labels.length-mm:190}") int stockLengthMm,
-            SignatureImage signatureImage) {
-        this.enabled = enabled;
-        this.stockLengthDots = stockLengthMm * DOTS_PER_MM;
-        this.signatureImage = signatureImage;
-    }
-
     public String append(String zpl, String countryCode, LocalDate date) {
-        if (!enabled || zpl == null || countryCode == null || !EU_COUNTRY_CODES.contains(countryCode)) {
+        if (!settings.isSafetyDeclarationEnabled() || zpl == null || countryCode == null || !EU_COUNTRY_CODES.contains(countryCode)) {
             return zpl;
         }
         int end = zpl.lastIndexOf("^XZ");
@@ -72,7 +64,7 @@ public class SafetyDeclarationAppender {
             return zpl;
         }
         // Längst ner på etiketten, men aldrig ovanpå PostNords del.
-        int top = Math.max(labelLength(zpl) + GAP, stockLengthDots - BOTTOM_MARGIN - BLOCK_HEIGHT);
+        int top = Math.max(labelLength(zpl) + GAP, settings.getLengthMm() * DOTS_PER_MM - BOTTOM_MARGIN - BLOCK_HEIGHT);
         int newLength = top + BLOCK_HEIGHT;
 
         ZplImage signature = signatureImage.fit(SIGNATURE_MAX_WIDTH, SIGNATURE_MAX_HEIGHT);

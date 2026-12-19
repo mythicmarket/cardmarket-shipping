@@ -17,11 +17,15 @@ import org.springframework.web.client.RestClientResponseException;
 
 import java.nio.charset.StandardCharsets;
 import java.time.LocalDate;
+import java.util.regex.Pattern;
+import java.util.stream.Collectors;
 
 @Service
 @RequiredArgsConstructor
 @Slf4j
 public class PostNordService {
+
+    private static final Pattern EXPLANATION = Pattern.compile("\"explanationText\"\\s*:\\s*\"([^\"]*)\"");
 
     private final PostNordConfig config;
     private final PostNordPayloadBuilder postNordPayloadBuilder;
@@ -37,8 +41,7 @@ public class PostNordService {
             log.warn("Unknown service type '{}' for orderId={} — check application.yaml serviceCodes map",
                     labelRequest.serviceType(), labelRequest.orderId());
             throw new IllegalArgumentException(
-                    "Unknown service type: " + labelRequest.serviceType() +
-                            ". Check application.yaml serviceCodes map.");
+                    "Fraktsättet \"" + labelRequest.serviceType() + "\" är inte kopplat till någon PostNord-tjänst.");
         }
 
         EdiInstruction payload = postNordPayloadBuilder.build(labelRequest, entry);
@@ -57,10 +60,10 @@ public class PostNordService {
             // Bara svaret, aldrig e.getMessage(): där står adressen med API-nyckeln.
             log.error("PostNord rejected orderId={}: {} {}",
                     labelRequest.orderId(), e.getStatusCode(), e.getResponseBodyAsString());
-            throw new IllegalStateException("PostNord said no: " + e.getResponseBodyAsString(), e);
+            throw new IllegalStateException("PostNord sa nej: " + explanation(e.getResponseBodyAsString()), e);
         } catch (RestClientException e) {
             log.error("PostNord API call failed for orderId={}: {}", labelRequest.orderId(), e.getMessage());
-            throw new IllegalStateException("PostNord API call failed - see logs for details.", e);
+            throw new IllegalStateException("PostNord svarar inte. Är datorn uppkopplad? Prova igen om en stund.", e);
         }
 
         String labelData = extractBase64Label(response);
@@ -74,11 +77,19 @@ public class PostNordService {
         return new GeneratedLabel(zpl.getBytes(StandardCharsets.UTF_8), trackingNumber);
     }
 
+    /** PostNords egna förklaringar ur felsvaret, eller hela svaret när det ser ut på något annat sätt. */
+    static String explanation(String body) {
+        String texts = EXPLANATION.matcher(body).results()
+                .map(match -> match.group(1).strip()).filter(text -> !text.isEmpty())
+                .distinct().collect(Collectors.joining(" "));
+        return texts.isEmpty() ? body : texts;
+    }
+
     private String extractBase64Label(PostNordLabelResponse postnordLabelResponse) {
         if (postnordLabelResponse == null || postnordLabelResponse.labelPrintout()
                 == null || postnordLabelResponse.labelPrintout().isEmpty()) {
             log.error("Postnord did not return a label. Response body: {}", postnordLabelResponse);
-            throw new IllegalArgumentException("Postnord booking failed - see logs for details.");
+            throw new IllegalArgumentException("PostNord skickade ingen etikett. Mer står i loggen.");
         }
         return postnordLabelResponse.labelPrintout().getFirst().printout().data();
     }
