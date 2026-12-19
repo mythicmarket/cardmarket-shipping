@@ -103,7 +103,8 @@ try {
     Kolla 'inget uppdateringsfel visas' (-not $efter.update.error)
     Kolla 'historiken finns kvar' ($efter.labels[0].orderId -eq '42')
     Kolla 'inställningarna finns kvar' ((Invoke-RestMethod "$api/settings").settings.senderName -ceq 'Åkes Örebrokort')
-    $installerade = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' | Where-Object DisplayName -eq 'Cardmarket Shipping')
+    $installerade = @(Get-ItemProperty 'HKCU:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*',
+        'HKLM:\Software\Microsoft\Windows\CurrentVersion\Uninstall\*' -ErrorAction SilentlyContinue | Where-Object DisplayName -eq 'Cardmarket Shipping')
     Kolla "bara en version är installerad ($($installerade.DisplayVersion))" ($installerade.Count -eq 1 -and $installerade[0].DisplayVersion -eq $NastaVersion)
 
     Get-Process 'Cardmarket Shipping' | Stop-Process -Force
