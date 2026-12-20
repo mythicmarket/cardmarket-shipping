@@ -2,6 +2,13 @@
 
 Avsnittet för den version som släpps visas i programmet när uppdateringen finns. Skriv det för den som använder programmet.
 
+## 2.1.0
+
+- Ny flik Skanningar: programmet hittar bilderna skannern sparat, du väljer serie och skick, och Scroll Rack öppnas och börjar läsa korten. Ingen zip och inget formulär.
+- Namnet i skannerprogrammet spelar ingen roll längre. Nästa serie föreslås av sig själv.
+- När Scroll Rack har tagit emot batchen flyttas bilderna till undermappen Skickade, så att mappen är tom inför nästa skanning.
+- Välj en gång vilken webbläsare Scroll Rack ska öppnas i. Första gången frågar webbläsaren om Scroll Rack får ansluta till program på datorn: svara Tillåt.
+
 ## 2.0.0
 
 - Eget fönster och en ikon vid klockan istället för det svarta konsolfönstret.

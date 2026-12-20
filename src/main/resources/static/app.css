@@ -131,6 +131,47 @@ legend { float: left; padding: 0; font-weight: 600; grid-column: 1; }
 .savebar { position: sticky; bottom: 0; display: flex; align-items: center; justify-content: flex-end; gap: 8px; padding: 12px 24px; background: var(--surface); border-top: 1px solid var(--line); box-shadow: 0 -6px 16px -10px rgb(8 29 35 / .35); }
 .savebar span { margin-right: auto; }
 
+/* Skanningar */
+.top nav .count { display: inline-block; min-width: 20px; margin-left: 6px; padding: 0 6px; border-radius: 10px; background: var(--orange); color: var(--petrol); font-size: 12px; line-height: 20px; text-align: center; font-variant-numeric: tabular-nums; }
+#scan { margin-top: 16px; }
+.scan-note { display: flex; align-items: flex-start; gap: 12px; margin-bottom: 16px; padding: 12px 16px; border: 1px solid var(--orange-line); background: var(--orange-tint); }
+.scan-note.bad { border-color: var(--red-line); background: var(--red-tint); }
+.scan-note .icon { margin-top: 2px; }
+.scan-note p { margin: 0; flex: 1; max-width: 75ch; }
+.scan-batch { display: grid; grid-template-columns: minmax(0, 1fr) minmax(0, 420px); gap: 32px; padding: 24px; background: var(--surface); border: 1px solid var(--line); }
+.scan-summary h2 { margin: 0; font-size: 28px; line-height: 1.2; font-weight: 600; font-variant-numeric: tabular-nums; }
+.scan-summary p { margin: 2px 0 0; color: var(--muted); }
+.scan-summary .scan-warn { display: flex; gap: 8px; margin-top: 12px; color: var(--text); }
+.scan-warn .icon { margin-top: 2px; color: #a65f08; }
+.thumbs { display: flex; gap: 16px; margin-top: 20px; }
+.thumbs figure { margin: 0; width: 150px; }
+.thumbs img { display: block; width: 150px; height: 209px; object-fit: contain; background: var(--page); border: 1px solid var(--line); border-radius: var(--radius); }
+.thumbs figcaption { margin-top: 6px; }
+.thumbs small { display: block; color: var(--muted); font-size: 13px; overflow-wrap: anywhere; }
+.scan-form { display: grid; gap: 20px; align-content: start; }
+.scan-form label, .scan-form .label-text { display: block; font-weight: 600; }
+.scan-form label > input:not([type=checkbox]), .scan-form label > select { display: block; margin-top: 4px; font-weight: 400; }
+.scan-form small { display: block; margin-top: 4px; color: var(--muted); font-size: 13px; font-weight: 400; }
+.scan-form small strong { color: var(--text); }
+.scan-form select { max-width: 320px; }
+.scan-form input[name=series] { max-width: 160px; text-transform: none; font-variant-numeric: tabular-nums; }
+.scan-row { display: flex; flex-wrap: wrap; align-items: center; gap: 16px; margin-top: 4px; }
+.scan-form .check { font-weight: 400; align-items: center; }
+.scan-form .check input { margin: 0; }
+.seg { display: inline-flex; border: 1px solid #a9b8bc; border-radius: var(--radius); overflow: hidden; background: var(--surface); }
+.seg label { position: relative; margin: 0; font-weight: 400; cursor: pointer; }
+.seg label + label { border-left: 1px solid var(--line); }
+.seg input { position: absolute; opacity: 0; inset: 0; margin: 0; cursor: pointer; }
+.seg span { display: block; min-width: 40px; padding: 6px 10px; text-align: center; }
+.seg label:hover span { background: #eaeff0; }
+.seg input:checked + span { background: var(--petrol); color: #fff; font-weight: 600; }
+.seg input:focus-visible + span { outline: 2px solid var(--petrol); outline-offset: -2px; }
+.scan-form button.primary { min-height: 38px; padding: 8px 18px; }
+.folder-form { display: flex; flex-wrap: wrap; gap: 8px; margin-top: 16px; max-width: 720px; }
+.folder-form input { flex: 1; min-width: 260px; }
+.scan-folder { margin-top: 12px; }
+.footnote .link { margin-left: 6px; }
+
 .message { position: fixed; left: 50%; bottom: 24px; translate: -50% 0; z-index: 3; max-width: min(560px, calc(100vw - 48px)); padding: 10px 16px; border-radius: var(--radius); background: var(--petrol); color: #fff; box-shadow: 0 8px 24px -6px rgb(8 29 35 / .5); animation: rise .2s cubic-bezier(.2, .8, .2, 1); }
 .message.error { background: var(--red); }
 @keyframes rise { from { transform: translateY(8px); opacity: 0; } }
@@ -138,6 +179,7 @@ legend { float: left; padding: 0; font-weight: 600; grid-column: 1; }
 
 @media (max-width: 760px) {
   .ready .printer { display: none; }
+  .scan-batch { grid-template-columns: minmax(0, 1fr); padding: 20px 16px; }
   fieldset { grid-template-columns: minmax(0, 1fr); padding: 20px 16px; }
   legend, .fields { grid-column: 1; }
   legend { margin-bottom: 12px; }

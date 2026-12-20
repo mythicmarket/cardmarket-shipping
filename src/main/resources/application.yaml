@@ -3,6 +3,7 @@ app:
   update-check-enabled: true
   release-url: https://api.github.com/repos/${app.github-repo}/releases/latest
   userscript-url: https://raw.githubusercontent.com/${app.github-repo}/main/cardmarket-postnord-label.user.js
+  scroll-rack-url: ${SCROLL_RACK_URL:https://kortscan.vercel.app} # dit skannade batchar skickas
 
 spring:
   application:

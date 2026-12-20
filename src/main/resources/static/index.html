@@ -15,11 +15,13 @@
   <symbol id="i-warning" viewBox="0 0 16 16"><path d="M8 2 14.5 13.5h-13zM8 6.5v3.2M8 11.6v.1"/></symbol>
   <symbol id="i-download" viewBox="0 0 16 16"><path d="M8 2v8M4.5 7 8 10.5 11.5 7M2.5 13.5h11"/></symbol>
   <symbol id="i-cross" viewBox="0 0 16 16"><path d="m4 4 8 8M12 4l-8 8"/></symbol>
+  <symbol id="i-send" viewBox="0 0 16 16"><path d="M2.5 8h10M9 4.5 12.5 8 9 11.5"/></symbol>
 </svg>
 
 <header class="top">
   <nav aria-label="Huvudmeny">
     <button type="button" data-view="labels" aria-current="page">Etiketter</button>
+    <button type="button" data-view="scan">Skanningar<span id="scan-count" class="count" hidden></span></button>
     <button type="button" data-view="settings">Inställningar</button>
   </nav>
   <p class="ready" id="ready" role="status"></p>
@@ -35,6 +37,11 @@
     </div>
     <div id="labels"></div>
     <p class="footnote" id="labels-note">Etiketterna sparas på den här datorn i 30 dagar. En utskrift till bokar ingen ny frakt.</p>
+  </section>
+
+  <section id="view-scan" aria-labelledby="scan-title" hidden>
+    <h1 id="scan-title">Skanningar</h1>
+    <div id="scan"></div>
   </section>
 
   <section id="view-settings" aria-labelledby="settings-title" hidden>

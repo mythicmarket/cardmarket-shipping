@@ -2,14 +2,26 @@ package com.mythicmarket.cardmarketshipping;
 
 import com.mythicmarket.cardmarketshipping.config.LocalOnlyFilter;
 import org.junit.jupiter.api.Test;
+import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
 import org.springframework.boot.test.context.SpringBootTest;
 import org.springframework.boot.webmvc.test.autoconfigure.AutoConfigureMockMvc;
 import org.springframework.http.MediaType;
 import org.springframework.test.web.servlet.MockMvc;
+import org.springframework.test.web.servlet.MvcResult;
+import tools.jackson.databind.json.JsonMapper;
+
+import java.io.ByteArrayInputStream;
+import java.nio.file.Files;
+import java.nio.file.Path;
+import java.util.Map;
+import java.util.zip.ZipInputStream;
 
 import static org.hamcrest.Matchers.containsString;
 import static org.hamcrest.Matchers.hasItem;
+import static org.junit.jupiter.api.Assertions.assertEquals;
+import static org.junit.jupiter.api.Assertions.assertTrue;
+import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.put;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.get;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.options;
 import static org.springframework.test.web.servlet.request.MockMvcRequestBuilders.post;
@@ -65,5 +77,63 @@ class CardmarketShippingApplicationTests {
                 .andExpect(jsonPath("$.labels[0].recipient").value("Testa Testsson"))
                 .andExpect(jsonPath("$.labels[0].outcome").value("FAILED"))
                 .andExpect(jsonPath("$.labels[0].error", containsString("Inställningar")));
+    }
+
+    @Test
+    void aScannedBatchIsHandedToScrollRackAndOnlyToScrollRack(@TempDir Path scanned) throws Exception {
+        JsonMapper json = JsonMapper.builder().build();
+        Files.writeString(scanned.resolve("Dokument_0002.jpg"), "andra");
+        Files.writeString(scanned.resolve("Dokument_0001.jpg"), "forsta");
+        mvc.perform(put("/api/app/scan/folder").contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("folder", scanned.toString()))))
+                .andExpect(status().isForbidden());
+        mvc.perform(put("/api/app/scan/folder").header(LocalOnlyFilter.APP_HEADER, "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content(json.writeValueAsString(Map.of("folder", scanned.toString()))))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.count").value(2))
+                .andExpect(jsonPath("$.first").value("Dokument_0001.jpg"));
+        mvc.perform(get("/api/app/scan/image/1")).andExpect(status().isOk()).andExpect(content().string("andra"));
+
+        mvc.perform(post("/api/app/scan/send").header(LocalOnlyFilter.APP_HEADER, "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"series\":\"QQ_3\",\"condition\":\"NM\",\"foil\":false,\"lang\":\"EN\"}"))
+                .andExpect(status().is(422))
+                .andExpect(jsonPath("$.message", containsString("Serien")));
+        MvcResult sent = mvc.perform(post("/api/app/scan/send").header(LocalOnlyFilter.APP_HEADER, "1")
+                        .contentType(MediaType.APPLICATION_JSON)
+                        .content("{\"series\":\"QQ3\",\"condition\":\"EX\",\"foil\":false,\"lang\":\"EN\"}"))
+                .andExpect(status().isOk())
+                .andExpect(jsonPath("$.name").value("QQ3_0002"))
+                .andReturn();
+        String token = sent.getResponse().getContentAsString().replaceAll("(?s).*t=([0-9a-f]{32}).*", "$1");
+        assertEquals(32, token.length());
+
+        mvc.perform(get("/api/scan/" + token).header("Origin", "https://kortscan.vercel.app"))
+                .andExpect(status().isOk())
+                .andExpect(header().string("Access-Control-Allow-Origin", "https://kortscan.vercel.app"))
+                .andExpect(jsonPath("$.name").value("QQ3_0002"))
+                .andExpect(jsonPath("$.condition").value("EX"))
+                .andExpect(jsonPath("$.count").value(2));
+        mvc.perform(get("/api/scan/" + token).header("Origin", "https://evil.example"))
+                .andExpect(status().isForbidden());
+        mvc.perform(get("/api/scan/fel")).andExpect(status().isNotFound());
+
+        byte[] zip = mvc.perform(get("/api/scan/" + token + "/zip").header("Origin", "https://kortscan.vercel.app"))
+                .andExpect(status().isOk())
+                .andReturn().getResponse().getContentAsByteArray();
+        try (ZipInputStream in = new ZipInputStream(new ByteArrayInputStream(zip))) {
+            assertEquals("QQ3_0001.jpg", in.getNextEntry().getName());
+            assertEquals("forsta", new String(in.readAllBytes()));
+            assertEquals("QQ3_0002.jpg", in.getNextEntry().getName());
+        }
+
+        mvc.perform(post("/api/scan/" + token + "/done").header("Origin", "https://kortscan.vercel.app"))
+                .andExpect(status().isOk());
+        mvc.perform(get("/api/scan/" + token)).andExpect(status().isNotFound());
+        mvc.perform(get("/api/app/scan"))
+                .andExpect(jsonPath("$.count").value(0))
+                .andExpect(jsonPath("$.lastSent.name").value("QQ3_0002"));
+        assertTrue(Files.exists(scanned.resolve("Skickade").resolve("QQ3_0002").resolve("QQ3_0002.jpg")));
     }
 }

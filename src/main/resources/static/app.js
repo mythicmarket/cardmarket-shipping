@@ -408,6 +408,172 @@ function renderVersions() {
     : 'Syns här när du öppnat en order på Cardmarket';
 }
 
+// ---------------------------------------------------------------- skanningar
+
+const CONDITIONS = ['MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
+const LANGS = [['EN', 'Engelska'], ['DE', 'Tyska'], ['FR', 'Franska'], ['IT', 'Italienska'], ['ES', 'Spanska'],
+  ['PT', 'Portugisiska'], ['JA', 'Japanska'], ['KO', 'Koreanska'], ['RU', 'Ryska'],
+  ['ZH', 'Kinesiska, förenklad'], ['ZHT', 'Kinesiska, traditionell']];
+
+let scan = null;
+let scanJson = '';
+let scanDraft = null; // det du valt för batchen som ligger i mappen: {fingerprint, series, condition, foil, lang}
+let scanShown = null; // den nya batch fönstret redan hoppat till
+let editFolder = false;
+
+async function refreshScan() {
+  let next;
+  try { next = await api('GET', 'scan'); } catch { return; }
+  const before = scan;
+  const json = JSON.stringify(next);
+  scan = next;
+  const count = $('#scan-count');
+  count.hidden = !next.count;
+  count.textContent = next.count;
+  if (before?.waiting && !next.waiting && next.lastSent?.name === before.waiting.name && !next.archiveError) {
+    say(`${next.lastSent.name} ligger i Scroll Rack. Bilderna är flyttade till Skickade.`);
+  }
+  // En ny batch är sparad: visa den direkt, en gång.
+  if (next.fresh && scanShown !== next.fingerprint) {
+    scanShown = next.fingerprint;
+    if (!isDirty()) show('scan');
+  }
+  if (json === scanJson) return;
+  scanJson = json;
+  renderScan();
+}
+
+function sameDay(a, b) {
+  return a.getFullYear() === b.getFullYear() && a.getMonth() === b.getMonth() && a.getDate() === b.getDate();
+}
+
+function when(time) {
+  const date = new Date(time);
+  const day = sameDay(date, new Date()) ? 'i dag' : dayName(date).toLowerCase();
+  return `${day} ${timeFormat.format(date)}`;
+}
+
+function batchName(series, count) {
+  return `${series}_${String(count).padStart(4, '0')}`;
+}
+
+function renderScan() {
+  const box = $('#scan');
+  if (!scan) return;
+  const nodes = [];
+  if (scan.archiveError) nodes.push(el('div', {class: 'scan-note bad'}, icon('warning'), el('p', {}, scan.archiveError)));
+  if (scan.waiting) {
+    nodes.push(el('div', {class: 'scan-note'}, icon('warning'),
+      el('p', {}, el('strong', {}, `${scan.waiting.name} väntar på Scroll Rack. `),
+        `Skickad ${when(scan.waiting.sent)}. Svara Tillåt om webbläsaren frågar om Scroll Rack får ansluta till program på datorn.`),
+      el('button', {type: 'button', onclick: (event) => run(event.currentTarget, 'Öppnar…', () => api('POST', 'scan/open'))},
+        'Öppna Scroll Rack igen')));
+  }
+  if (!scan.folderFound) {
+    nodes.push(el('div', {class: 'empty'},
+      el('h2', {}, scan.folder ? 'Skanningsmappen finns inte' : 'Var sparar skannern bilderna?'),
+      el('p', {}, scan.folder ? `${scan.folder} går inte att hitta. Skriv in mappen där skannerprogrammet sparar bilderna.`
+        : 'Skriv in mappen där skannerprogrammet sparar bilderna, så hittar programmet batcharna själv.'),
+      folderForm()));
+  } else if (!scan.count) {
+    nodes.push(el('div', {class: 'empty'},
+      el('h2', {}, 'Inga skanningar väntar'),
+      el('ol', {},
+        el('li', {}, 'Skanna korten och spara i skannerprogrammet. Namnet spelar ingen roll.'),
+        el('li', {}, 'Batchen dyker upp här. Välj serie och skick.'),
+        el('li', {}, 'Scroll Rack öppnas och börjar läsa korten.')),
+      scan.lastSent ? el('p', {}, `Senast skickad: ${scan.lastSent.name}, ${scan.lastSent.count} kort, ${when(scan.lastSent.time)}.`) : null));
+  } else {
+    nodes.push(scanBatch());
+  }
+  if (scan.folderFound) {
+    nodes.push(editFolder ? el('div', {class: 'scan-folder'}, folderForm())
+      : el('p', {class: 'footnote'}, `Mapp: ${scan.folder} `,
+        el('button', {type: 'button', class: 'link', onclick: () => { editFolder = true; renderScan(); }}, 'Byt mapp')));
+  }
+  box.replaceChildren(...nodes);
+}
+
+function folderForm() {
+  const input = el('input', {type: 'text', value: scan.folder, 'aria-label': 'Skanningsmapp', spellcheck: 'false',
+    placeholder: 'C:\\Users\\…\\Skanningar'});
+  const save = el('button', {type: 'submit', class: scan.folderFound ? null : 'primary'}, 'Spara mapp');
+  return el('form', {class: 'folder-form'}, input, save,
+    scan.folderFound ? el('button', {type: 'button', onclick: () => { editFolder = false; renderScan(); }}, 'Avbryt') : null);
+}
+
+function scanBatch() {
+  if (!scanDraft || scanDraft.fingerprint !== scan.fingerprint) {
+    scanDraft = {fingerprint: scan.fingerprint, series: scan.suggestion, condition: scan.condition, foil: scan.foil, lang: scan.lang,
+      browser: scan.browser};
+  }
+  const draft = scanDraft;
+  const stamp = encodeURIComponent(scan.fingerprint);
+  const thumb = (index, caption, name) => el('figure', {},
+    el('img', {src: `/api/app/scan/image/${index}?${stamp}`, alt: `${caption} kortet i batchen`, loading: 'lazy'}),
+    el('figcaption', {}, el('strong', {}, caption), el('small', {}, name)));
+
+  const name = el('strong', {class: 'number'});
+  const series = el('input', {type: 'text', name: 'series', value: draft.series, required: true, maxlength: 12,
+    autocomplete: 'off', spellcheck: 'false', placeholder: 't.ex. QQ3'});
+  const showName = () => { name.textContent = draft.series ? batchName(draft.series, scan.count) : 'serie_antal'; };
+  series.addEventListener('input', () => { draft.series = series.value.trim(); showName(); });
+  showName();
+
+  const conditions = el('div', {class: 'seg', role: 'radiogroup', 'aria-label': 'Skick'}, ...CONDITIONS.map((code) => {
+    const radio = el('input', {type: 'radio', name: 'condition', value: code, checked: code === draft.condition});
+    radio.addEventListener('change', () => { draft.condition = code; });
+    return el('label', {}, radio, el('span', {}, code));
+  }));
+  const foil = el('input', {type: 'checkbox', checked: draft.foil});
+  foil.addEventListener('change', () => { draft.foil = foil.checked; });
+  const lang = el('select', {name: 'lang'}, ...LANGS.map(([code, label]) =>
+    el('option', {value: code, selected: code === draft.lang}, `${code} · ${label}`)));
+  lang.addEventListener('change', () => { draft.lang = lang.value; });
+
+  // Scroll Rack sparar batcharna i webbläsaren den öppnas i: den ska vara samma varje gång.
+  const browser = el('select', {name: 'browser'}, el('option', {value: '', selected: !draft.browser}, 'Datorns standardwebbläsare'),
+    ...scan.browsers.map(({id, name}) => el('option', {value: id, selected: id === draft.browser}, name)));
+  browser.addEventListener('change', () => { draft.browser = browser.value; });
+
+  const send = el('button', {type: 'submit', class: 'primary'}, scan.waiting ? 'Skicka igen' : 'Skicka till Scroll Rack');
+  const form = el('form', {class: 'scan-form'},
+    el('label', {}, 'Serie', series, el('small', {}, 'Batchen heter ', name, '. Kommentaren på varje kort blir serien och platsen.')),
+    el('div', {}, el('span', {class: 'label-text'}, 'Skick'), el('div', {class: 'scan-row'}, conditions,
+      el('label', {class: 'check'}, foil, el('span', {}, 'Foil')))),
+    el('label', {}, 'Språk', lang, el('small', {}, 'För kort där språket inte går att läsa. Står det på kortet används det.')),
+    el('label', {}, 'Öppna Scroll Rack i', browser, el('small', {}, 'Välj webbläsaren där du granskar och plockar. Batchen sparas där.')),
+    el('div', {}, send));
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const sent = await run(send, 'Packar…', () => api('POST', 'scan/send',
+      {series: draft.series, condition: draft.condition, foil: draft.foil, lang: draft.lang, browser: draft.browser}));
+    if (sent) say(`${sent.name} med ${sent.count} kort öppnas i Scroll Rack.`);
+    refreshScan();
+  });
+
+  return el('div', {class: 'scan-batch'},
+    el('div', {class: 'scan-summary'},
+      el('h2', {}, `${scan.count} ${scan.count === 1 ? 'bild' : 'bilder'}`),
+      el('p', {}, `Sparade ${when(scan.saved)}`),
+      scan.prefixes.length > 1 ? el('p', {class: 'scan-warn'}, icon('warning'),
+        `Bilderna är sparade under flera namn (${scan.prefixes.join(', ')}). Kontrollera att första och sista kortet stämmer.`) : null,
+      el('div', {class: 'thumbs'}, thumb(0, 'Första', scan.first),
+        scan.count > 1 ? thumb(scan.count - 1, 'Sista', scan.last) : null)),
+    form);
+}
+
+document.addEventListener('submit', async (event) => {
+  if (!event.target.matches('.folder-form')) return;
+  event.preventDefault();
+  const button = event.target.querySelector('[type=submit]');
+  const next = await run(button, 'Sparar…', () => api('PUT', 'scan/folder', {folder: event.target.querySelector('input').value}));
+  if (!next) return;
+  editFolder = false;
+  scanJson = '';
+  refreshScan();
+});
+
 // ---------------------------------------------------------------- vyer
 
 function show(view) {
@@ -416,7 +582,9 @@ function show(view) {
     else button.removeAttribute('aria-current');
   }
   $('#view-labels').hidden = view !== 'labels';
+  $('#view-scan').hidden = view !== 'scan';
   $('#view-settings').hidden = view !== 'settings';
+  if (view === 'scan') refreshScan();
   // Osparade ändringar ligger kvar om man byter vy fram och tillbaka.
   if (view === 'settings' && !isDirty()) loadSettings();
   window.scrollTo(0, 0);
@@ -429,7 +597,8 @@ $('#search').addEventListener('input', () => status && renderLabels());
 
 async function loop() {
   if (!document.hidden || installingTo) await refresh();
+  if (!document.hidden && !installingTo) await refreshScan();
   setTimeout(loop, installingTo || (status && status.update.phase !== 'IDLE') ? 700 : 2000);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) refresh(); });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); refreshScan(); } });
 loop();
