@@ -2,6 +2,11 @@
 
 Avsnittet för den version som släpps visas i programmet när uppdateringen finns. Skriv det för den som använder programmet.
 
+## 2.1.2
+
+- Ordrar där köparen valt DHL (DHL Package size S) skrivs ut som rek med PostNord. Förut nekade PostNord bokningen.
+- På de ordrarna väljer du brev eller låda ovanför knappen. Vikten fylls i efter antalet kort och emballaget, och går att ändra, eftersom rekportot beror på vikten. Kräver userscript 1.18.
+
 ## 2.1.1
 
 - Köparens extra adressrad (c/o, företag, lägenhets- eller rumsnummer) skrivs på en egen rad mellan namnet och gatan, med "c/o" framför. Förut klistrades den ihop med gatan, till exempel "Musterstraße 1 505".

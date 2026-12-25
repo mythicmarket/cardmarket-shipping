@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.17
+// @version      1.18
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -42,6 +42,20 @@
     // Netherlands, need their own explicit entry above).
     const DEFAULT_ZIP_PATTERN = /^([A-Za-z]{0,2}-?\d{3,5}[A-Za-z]{0,2})\s+(.+)$/;
 
+    function shippingMethodCell() {
+        return Array.from(document.querySelectorAll('dt'))
+            .find(el => el.textContent.trim() === 'Shipping Method:')
+            ?.nextElementSibling;
+    }
+
+    // Cardmarket's name for the shipping method, matched against the aliases in application.yaml.
+    function shippingService() {
+        const rawService = shippingMethodCell()
+            ?.querySelector('span:not([data-bs-toggle]):not(.ms-1)')
+            ?.textContent?.trim() ?? '';
+        return rawService.replace(/\s*\(max\.\s*\d+g\)/, '').trim();
+    }
+
     function extractAddress() {
         const name = document.querySelector('#ShippingAddress .Name')?.innerText.trim();
         const street2 = document.querySelector('#ShippingAddress .Extra')?.innerText.trim() || null;
@@ -58,17 +72,11 @@
         }
         const zip = m[1];
         const city = m[2];
-        const shippingDd = Array.from(document.querySelectorAll('dt'))
-            .find(el => el.textContent.trim() === 'Shipping Method:')
-            ?.nextElementSibling;
-        const rawService = shippingDd
-            ?.querySelector('span:not([data-bs-toggle]):not(.ms-1)')
-            ?.textContent?.trim() ?? '';
         // The "(max. Ng)" hint lives in its own sibling span (class "ms-1 text-muted"),
         // not inside the service-name span above.
-        const rawWeightText = shippingDd?.querySelector('span.ms-1')?.textContent?.trim() ?? '';
+        const rawWeightText = shippingMethodCell()?.querySelector('span.ms-1')?.textContent?.trim() ?? '';
         const maxWeightMatch = rawWeightText.match(/\(max\.\s*(\d+)g\)/);
-        const serviceType = rawService.replace(/\s*\(max\.\s*\d+g\)/, '').trim();
+        const serviceType = shippingService();
         const weightGrams = maxWeightMatch ? parseInt(maxWeightMatch[1], 10) : DEFAULT_WEIGHT_GRAMS;
         const orderId = window.location.pathname.match(/\/Orders\/(\d+)/)?.[1] ?? 'unknown';
         const phoneDt = Array.from(document.querySelectorAll('dt'))
@@ -86,6 +94,68 @@
             countryName: country, orderId, serviceType,
             weightGrams, buyerPhone, buyerEmail
         };
+    }
+
+    // ---------------------------------------------------------------------
+    // DHL orders are sent as PostNord Rek (application.yaml). Rek is priced by
+    // weight and Cardmarket only gives DHL's maximum, 2000 g, so the weight is
+    // estimated from the cards and can be corrected before booking.
+    // ---------------------------------------------------------------------
+    const REK_ID = 'postnord-label-rek';
+    const REK_SERVICE = 'DHL Package size S';
+    const REK_MAX_GRAMS = 2000;
+    const REK_PACKAGING_KEY = 'postnord-label-rek-packaging';
+    // Weight of the packaging itself. The box is measured: 34 cards in a box weighed 90 g.
+    const PACKAGING = {brev: {name: 'Brev', grams: 15}, lada: {name: 'Låda', grams: 22}};
+
+    // About 2 g per card plus packaging.
+    const cardWeight = (cards, packaging = PACKAGING.brev) => cards * 2 + packaging.grams;
+
+    // Empty when the order holds anything but single cards (boosters, boxes …).
+    function estimatedWeight(packaging) {
+        const summary = document.querySelector('#collapsibleSellerShipmentSummary') ?? document;
+        const articles = parseInt(summary.querySelector('.article-count')?.textContent ?? '', 10) || 0;
+        const singles = Array.from(document.querySelectorAll('h3'))
+            .map(el => el.textContent.trim().match(/Singles \((\d+)\)$/))
+            .reduce((sum, m) => sum + (m ? Number(m[1]) : 0), 0);
+        return articles > 0 && singles === articles ? cardWeight(articles, packaging) : '';
+    }
+
+    function createRekForm() {
+        const box = document.createElement('div');
+        box.id = REK_ID;
+        box.style.cssText = 'margin-top:10px;font-size:13px;display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;';
+        const packaging = document.createElement('select');
+        packaging.style.cssText = 'padding:4px 6px;border:1px solid #999;border-radius:4px;';
+        packaging.setAttribute('aria-label', 'Emballage');
+        for (const [key, {name}] of Object.entries(PACKAGING)) packaging.add(new Option(name, key));
+        const remembered = localStorage.getItem(REK_PACKAGING_KEY);
+        packaging.value = remembered in PACKAGING ? remembered : 'brev';
+        const label = document.createElement('label');
+        label.textContent = 'Vikt (g) ';
+        const weight = document.createElement('input');
+        weight.type = 'number';
+        weight.min = '1';
+        weight.max = String(REK_MAX_GRAMS);
+        weight.title = 'Uppskattad vikt med emballage. Portot beror på vikten.';
+        const estimate = () => { weight.value = String(estimatedWeight(PACKAGING[packaging.value])); };
+        estimate();
+        packaging.onchange = () => {
+            localStorage.setItem(REK_PACKAGING_KEY, packaging.value);
+            estimate();
+        };
+        weight.style.cssText = 'width:80px;padding:4px 6px;border:1px solid #999;border-radius:4px;';
+        label.append(weight);
+        box.append('Skickas som rek', packaging, label);
+
+        // Throws with a readable message when the weight can't be used.
+        box.readWeight = () => {
+            const grams = Number(weight.value);
+            if (!Number.isInteger(grams) || grams < 1) throw new Error('Fyll i vikten i gram för reket.');
+            if (grams > REK_MAX_GRAMS) throw new Error(`Rek får väga högst ${REK_MAX_GRAMS} g.`);
+            return grams;
+        };
+        return box;
     }
 
     // ---------------------------------------------------------------------
@@ -126,8 +196,7 @@
         return {
             quantity, value,
             currency: rawValue.includes('£') ? 'GBP' : 'EUR',
-            // About 2 g per card plus envelope and sleeves.
-            weightGrams: quantity ? quantity * 2 + 15 : '',
+            weightGrams: quantity ? cardWeight(quantity) : '',
             importerReference: (vatPaid && CARDMARKET_VAT_NUMBERS[country]) || '',
         };
     }
@@ -283,6 +352,7 @@
             try {
                 data = extractAddress();
                 if (customsForm) data.customs = customsForm.readCustoms();
+                if (rekForm) data.weightGrams = rekForm.readWeight();
             } catch (err) {
                 console.error('[postnord-label]', err);
                 alert(err.message);
@@ -336,6 +406,8 @@
         };
         const customsForm = leavesCustomsTerritory() ? createCustomsForm() : null;
         if (customsForm) addressBlock.appendChild(customsForm);
+        const rekForm = shippingService() === REK_SERVICE ? createRekForm() : null;
+        if (rekForm) addressBlock.appendChild(rekForm);
         addressBlock.appendChild(btn);
     }
 

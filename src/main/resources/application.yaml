@@ -50,8 +50,8 @@ postnord:
       addon:
       aliases:
         - "Spårbart Varubrev (Hemleverans)"
-    RR: # Rek
-      addon:
+    RR: # Rek, högst 2 kg. Köparen har valt DHL, men vi skickar med PostNord.
+      addon: FE # betalas mot faktura; PostNord nekar rek utan FE eller FR (egen frankering)
       aliases:
         - "DHL Package size S"
     "34": # Tracked Letter

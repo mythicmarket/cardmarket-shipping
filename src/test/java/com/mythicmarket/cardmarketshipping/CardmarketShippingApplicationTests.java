@@ -1,6 +1,7 @@
 package com.mythicmarket.cardmarketshipping;
 
 import com.mythicmarket.cardmarketshipping.config.LocalOnlyFilter;
+import com.mythicmarket.cardmarketshipping.config.PostNordConfig;
 import org.junit.jupiter.api.Test;
 import org.junit.jupiter.api.io.TempDir;
 import org.springframework.beans.factory.annotation.Autowired;
@@ -34,6 +35,15 @@ class CardmarketShippingApplicationTests {
 
     @Autowired
     private MockMvc mvc;
+    @Autowired
+    private PostNordConfig postNord;
+
+    @Test
+    void dhlOrdersBecomeRekPaidByInvoice() {
+        // Utan FE (eller FR) nekar PostNord rek.
+        assertEquals(new PostNordConfig.ServiceEntry("RR", "FE"), postNord.resolveService("DHL Package size S"));
+        assertEquals("UX", postNord.resolveService("Priority Letter").getCode());
+    }
 
     @Test
     void startsWithoutSettingsAndSaysWhatIsMissing() throws Exception {
