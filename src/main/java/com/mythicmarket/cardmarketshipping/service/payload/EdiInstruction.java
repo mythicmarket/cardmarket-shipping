@@ -46,7 +46,9 @@ public record EdiInstruction(
     public record PartyDetails(NameIdentification nameIdentification, Contact contact, Address address) {
     }
 
-    public record NameIdentification(String name) {
+    /** {@code careOfName} skrivs ut som en egen rad, "c/o …", mellan namnet och gatan. */
+    @JsonInclude(JsonInclude.Include.NON_NULL)
+    public record NameIdentification(String name, String careOfName) {
     }
 
     @JsonInclude(JsonInclude.Include.NON_NULL)

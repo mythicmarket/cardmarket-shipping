@@ -13,6 +13,7 @@ import org.springframework.stereotype.Component;
 import java.time.OffsetDateTime;
 import java.util.List;
 import java.util.Set;
+import java.util.regex.Pattern;
 import java.util.stream.Stream;
 
 @Component
@@ -22,6 +23,14 @@ public class PostNordPayloadBuilder {
 
     // PostNord requires a consignee phone number for customs/VOEC purposes on these non-EU destinations
     private static final Set<String> PHONE_REQUIRED_COUNTRY_CODES = Set.of("GB", "NO");
+
+    /**
+     * Längsta extraraden som får en egen rad. PostNord kortar inte raden efter etikettens bredd,
+     * så en längre läggs efter gatan i stället, där PostNord radbryter.
+     */
+    static final int MAX_EXTRA_ROW_LENGTH = 40;
+    // PostNord skriver själva "c/o " framför raden.
+    private static final Pattern CARE_OF_PREFIX = Pattern.compile("^(?:c/o|\\u2105)[\\s:.]*", Pattern.CASE_INSENSITIVE);
 
     private final PostNordConfig config;
 
@@ -42,7 +51,7 @@ public class PostNordPayloadBuilder {
                 config.getIssuerCode(),
                 new PartyIdentification(config.getCustomerNumber(), "160"),
                 new PartyDetails(
-                        new NameIdentification(config.getSender().getName()),
+                        new NameIdentification(config.getSender().getName(), null),
                         null,
                         new Address(
                                 List.of(config.getSender().getStreet()),
@@ -52,12 +61,20 @@ public class PostNordPayloadBuilder {
                         )
                 ));
         // RECIPIENT
+        // Cardmarkets extrarad (c/o, företag, lägenhet) går som careOfName: det enda fält PostNord
+        // skriver på egen rad mellan namn och gata på alla etiketter. I streets klistras den ihop
+        // med gatan ("Musterstraße 1 505"), och companyName tränger undan namnet på inrikesbrev.
+        String extra = labelRequest.optionalStreet() == null ? "" : labelRequest.optionalStreet().strip();
+        String careOf = CARE_OF_PREFIX.matcher(extra).replaceFirst("").strip();
+        boolean ownRow = !careOf.isEmpty() && careOf.length() <= MAX_EXTRA_ROW_LENGTH;
+        // För lång för en egen rad: kvar efter gatan, som förut.
+        String afterStreet = ownRow || careOf.isEmpty() ? null : extra;
         Consignee consignee = new Consignee(
                 new PartyDetails(
-                        new NameIdentification(labelRequest.buyerName()),
+                        new NameIdentification(labelRequest.buyerName(), ownRow ? careOf : null),
                         new Contact(labelRequest.buyerName(), labelRequest.buyerEmail(), labelRequest.buyerPhone(), null),
                         new Address(
-                                Stream.of(labelRequest.street(), labelRequest.optionalStreet())
+                                Stream.of(labelRequest.street(), afterStreet)
                                         .filter(s -> s != null && !s.isBlank())
                                         .toList(),
                                 labelRequest.city(),

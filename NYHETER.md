@@ -2,6 +2,10 @@
 
 Avsnittet för den version som släpps visas i programmet när uppdateringen finns. Skriv det för den som använder programmet.
 
+## 2.1.1
+
+- Köparens extra adressrad (c/o, företag, lägenhets- eller rumsnummer) skrivs på en egen rad mellan namnet och gatan, med "c/o" framför. Förut klistrades den ihop med gatan, till exempel "Musterstraße 1 505".
+
 ## 2.1.0
 
 - Ny flik Skanningar: programmet hittar bilderna skannern sparat, du väljer serie och skick, och Scroll Rack öppnas och börjar läsa korten. Ingen zip och inget formulär.
