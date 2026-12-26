@@ -2,6 +2,10 @@
 
 Avsnittet för den version som släpps visas i programmet när uppdateringen finns. Skriv det för den som använder programmet.
 
+## 2.1.3
+
+- "c/o" skrivs bara framför köparens extra adressrad när köparen själv har skrivit det. Förut fick alla extrarader det, till exempel "c/o Citofono a sinistra" (porttelefonen till vänster).
+
 ## 2.1.2
 
 - Ordrar där köparen valt DHL (DHL Package size S) skrivs ut som rek med PostNord. Förut nekade PostNord bokningen.

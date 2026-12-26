@@ -43,12 +43,12 @@ class PostNordPayloadBuilderTest {
 
     @Test
     void anExtraRowTooLongForTheLabelStaysAfterTheStreet() {
-        String longRow = "c/o " + "x".repeat(PostNordPayloadBuilder.MAX_EXTRA_ROW_LENGTH + 1);
+        String longRow = "c/o " + "x".repeat(ExtraRow.MAX_LENGTH + 1);
         PartyDetails party = consignee(longRow);
         assertNull(party.nameIdentification().careOfName());
         assertEquals(List.of(STREET, longRow), party.address().streets());
 
-        String fits = "x".repeat(PostNordPayloadBuilder.MAX_EXTRA_ROW_LENGTH);
+        String fits = "x".repeat(ExtraRow.MAX_LENGTH);
         assertEquals(fits, consignee(fits).nameIdentification().careOfName());
     }
 

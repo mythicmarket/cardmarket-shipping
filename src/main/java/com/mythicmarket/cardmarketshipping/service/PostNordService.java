@@ -66,7 +66,7 @@ public class PostNordService {
             throw new IllegalStateException("PostNord svarar inte. Är datorn uppkopplad? Prova igen om en stund.", e);
         }
 
-        String labelData = extractBase64Label(response);
+        String labelData = ExtraRow.of(labelRequest.optionalStreet()).cleanLabel(extractBase64Label(response));
         String trackingNumber = TrackingNumberExtractor.extract(response, labelData);
         log.info("Label generated successfully for orderId={}, serviceType={}, trackingNumber={}",
                 labelRequest.orderId(), labelRequest.serviceType(), trackingNumber);
