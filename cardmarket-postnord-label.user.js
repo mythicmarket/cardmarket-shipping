@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.18
+// @version      1.19
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -97,14 +97,21 @@
     }
 
     // ---------------------------------------------------------------------
-    // DHL orders are sent as PostNord Rek (application.yaml). Rek is priced by
-    // weight and Cardmarket only gives DHL's maximum, 2000 g, so the weight is
+    // Services priced by the booked weight. Cardmarket only gives the shipping
+    // method's maximum (2000 g for DHL, 200 g for Tracked Letter), so the weight is
     // estimated from the cards and can be corrected before booking.
+    // Tracked Letter costs a fixed price plus a price per kg, and PostNord charges
+    // extra when the booked weight is wrong, so it is never estimated below minGrams.
     // ---------------------------------------------------------------------
-    const REK_ID = 'postnord-label-rek';
-    const REK_SERVICE = 'DHL Package size S';
-    const REK_MAX_GRAMS = 2000;
-    const REK_PACKAGING_KEY = 'postnord-label-rek-packaging';
+    const WEIGHT_ID = 'postnord-label-weight';
+    const MAX_GRAMS = 2000;
+    const TRACKED_LETTER = {title: 'Spårat brev', minGrams: 50, packagingKey: 'postnord-label-tracked-packaging'};
+    const WEIGHT_PRICED = {
+        // DHL orders are sent as PostNord Rek (application.yaml).
+        'DHL Package size S': {title: 'Skickas som rek', minGrams: 1, packagingKey: 'postnord-label-rek-packaging'},
+        'Tracked Letter': TRACKED_LETTER,
+        'International Registered Letter (Online)': TRACKED_LETTER,
+    };
     // Weight of the packaging itself. The box is measured: 34 cards in a box weighed 90 g.
     const PACKAGING = {brev: {name: 'Brev', grams: 15}, lada: {name: 'Låda', grams: 22}};
 
@@ -121,38 +128,41 @@
         return articles > 0 && singles === articles ? cardWeight(articles, packaging) : '';
     }
 
-    function createRekForm() {
+    function createWeightForm({title, minGrams, packagingKey}) {
         const box = document.createElement('div');
-        box.id = REK_ID;
+        box.id = WEIGHT_ID;
         box.style.cssText = 'margin-top:10px;font-size:13px;display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;';
         const packaging = document.createElement('select');
         packaging.style.cssText = 'padding:4px 6px;border:1px solid #999;border-radius:4px;';
         packaging.setAttribute('aria-label', 'Emballage');
         for (const [key, {name}] of Object.entries(PACKAGING)) packaging.add(new Option(name, key));
-        const remembered = localStorage.getItem(REK_PACKAGING_KEY);
+        const remembered = localStorage.getItem(packagingKey);
         packaging.value = remembered in PACKAGING ? remembered : 'brev';
         const label = document.createElement('label');
         label.textContent = 'Vikt (g) ';
         const weight = document.createElement('input');
         weight.type = 'number';
         weight.min = '1';
-        weight.max = String(REK_MAX_GRAMS);
+        weight.max = String(MAX_GRAMS);
         weight.title = 'Uppskattad vikt med emballage. Portot beror på vikten.';
-        const estimate = () => { weight.value = String(estimatedWeight(PACKAGING[packaging.value])); };
+        const estimate = () => {
+            const grams = estimatedWeight(PACKAGING[packaging.value]);
+            weight.value = grams === '' ? '' : String(Math.max(grams, minGrams));
+        };
         estimate();
         packaging.onchange = () => {
-            localStorage.setItem(REK_PACKAGING_KEY, packaging.value);
+            localStorage.setItem(packagingKey, packaging.value);
             estimate();
         };
         weight.style.cssText = 'width:80px;padding:4px 6px;border:1px solid #999;border-radius:4px;';
         label.append(weight);
-        box.append('Skickas som rek', packaging, label);
+        box.append(title, packaging, label);
 
         // Throws with a readable message when the weight can't be used.
         box.readWeight = () => {
             const grams = Number(weight.value);
-            if (!Number.isInteger(grams) || grams < 1) throw new Error('Fyll i vikten i gram för reket.');
-            if (grams > REK_MAX_GRAMS) throw new Error(`Rek får väga högst ${REK_MAX_GRAMS} g.`);
+            if (!Number.isInteger(grams) || grams < 1) throw new Error('Fyll i vikten i gram.');
+            if (grams > MAX_GRAMS) throw new Error(`Försändelsen får väga högst ${MAX_GRAMS} g.`);
             return grams;
         };
         return box;
@@ -352,7 +362,7 @@
             try {
                 data = extractAddress();
                 if (customsForm) data.customs = customsForm.readCustoms();
-                if (rekForm) data.weightGrams = rekForm.readWeight();
+                if (weightForm) data.weightGrams = weightForm.readWeight();
             } catch (err) {
                 console.error('[postnord-label]', err);
                 alert(err.message);
@@ -406,8 +416,9 @@
         };
         const customsForm = leavesCustomsTerritory() ? createCustomsForm() : null;
         if (customsForm) addressBlock.appendChild(customsForm);
-        const rekForm = shippingService() === REK_SERVICE ? createRekForm() : null;
-        if (rekForm) addressBlock.appendChild(rekForm);
+        const weightPriced = WEIGHT_PRICED[shippingService()];
+        const weightForm = weightPriced ? createWeightForm(weightPriced) : null;
+        if (weightForm) addressBlock.appendChild(weightForm);
         addressBlock.appendChild(btn);
     }
 
