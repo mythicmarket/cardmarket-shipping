@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.20
+// @version      1.21
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -580,6 +580,7 @@
     const CONDITIONS = {
         MT: 'Near Mint', NM: 'Near Mint', EX: 'Excellent', GD: 'Fine', LP: 'Good', PL: 'Poor', PO: 'Poor',
     };
+    const SCALE = ['Near Mint', 'Excellent', 'Fine', 'Good', 'Poor'];
     const LANGUAGES = {
         English: 'Engelska', Italian: 'Italienska', French: 'Franska', German: 'Tyska', Spanish: 'Spanska',
         Portuguese: 'Portugisiska', Russian: 'Ryska', Japanese: 'Japanska', Korean: 'Koreanska',
@@ -655,8 +656,8 @@
 
     // Cards in Scroll Rack are never on SvenskaMagic. Their comment is batch and position: 38A_71, 14A-1_162.
     const IN_SCROLL_RACK = /^.+_\d+$/;
-    // "F1", "B3, D1": boxes outside Scroll Rack. Comments in ordinary text describe the card.
-    const BOX = /^[^a-z]+$/;
+    // "F1", "B3, D1", "D2 A", "P": boxes outside Scroll Rack. Other comments ("EX-/GD+") describe the card.
+    const BOX = /^([A-Z]\d( [A-Z]+)?(, ?)?)+$|^[A-Z]$/;
 
     // Cardmarket's ArticlesInPaidOrders.csv: one section per category, each with its own heading row.
     // Field 3 is the number of copies and field 4 the name, the others are found by heading.
@@ -712,7 +713,13 @@
         }).filter(Boolean);
     }
 
-    // What differs between a sold card and a row in the list. Empty = sure match.
+    // Steps between the two gradings. SvenskaMagic's "n/a" counts as far off.
+    function conditionSteps(line, row) {
+        const [sold, listed] = [SCALE.indexOf(CONDITIONS[line.condition]), SCALE.indexOf(row.condition)];
+        return sold < 0 || listed < 0 ? SCALE.length : Math.abs(sold - listed);
+    }
+
+    // What differs between a sold card and a row in the list. Empty = same card and condition.
     function differences(line, row) {
         const out = [];
         if (setKey(line.expansion) !== setKey(row.expansion)) out.push('utgåva');
@@ -739,13 +746,14 @@
             if (!groups.has(key)) groups.set(key, {key, row, rows: [], differs: differences(line, row)});
             groups.get(key).rows.push(row);
         }
-        const weight = {utgåva: 100, foil: 50, signerat: 50, nummer: 20, språk: 10, skick: 1};
-        const cost = choice => choice.differs.reduce((sum, d) => sum + weight[d], 0);
+        const weight = {utgåva: 100, foil: 50, signerat: 50, nummer: 20, språk: 10};
+        const cost = choice => choice.differs.reduce((sum, d) => sum + (weight[d] ?? conditionSteps(line, choice.row)), 0);
         const choices = [...groups.values()].sort((a, b) => cost(a) - cost(b));
         // Cheapest first: identical copies with different prices, and buyers take the cheapest.
         for (const choice of choices) choice.rows.sort((a, b) => Number(a.price) - Number(b.price));
-        // Two variants in the same extras set (borderless, showcase) that both fit: not sure which one it was.
-        choices.sure = choices.length > 0 && !choices[0].differs.length && !(choices[1] && !choices[1].differs.length);
+        // The same card is often graded one step differently on the two sites, so a cost of 1 is still sure.
+        // Two choices that fit equally well (borderless and showcase, say) are not.
+        choices.sure = choices.length > 0 && cost(choices[0]) <= 1 && !(choices[1] && cost(choices[1]) === cost(choices[0]));
         return choices;
     }
 
@@ -906,6 +914,7 @@
         function showChoices(lines, sets, rows, skipped) {
             const button = element('button', {type: 'button', className: 'btn btn-danger'});
             const body = element('tbody');
+            const note = element('p', {style: 'margin:8px 0;color:#8a5200;font-weight:600;'});
             const missing = [];
             const entries = [];
             for (const line of lines) {
@@ -936,7 +945,8 @@
                 entries.push(entry);
             }
             const ticked = ({line, choices}) => choices.sure && !line.scanned && !BOX.test(line.comment);
-            entries.sort((a, b) => ticked(b) - ticked(a));
+            // Those to decide on come first, so they are not missed below a long list.
+            entries.sort((a, b) => ticked(a) - ticked(b));
             body.append(...entries.map(entry => entry.tr));
 
             // Rows each entry will remove. Two order lines never get the same copy.
@@ -958,17 +968,25 @@
                 const count = plan();
                 for (const entry of entries) {
                     if (entry.done) continue;
-                    const short = entry.select.value !== '' && entry.rows.length < entry.line.quantity;
-                    entry.state.textContent = short ? `Bara ${entry.rows.length} av ${entry.line.quantity} finns` : '';
-                    entry.tr.style.opacity = entry.select.value === '' ? '0.6' : '1';
+                    const skipped = entry.select.value === '';
+                    const other = !skipped && entry.choices[Number(entry.select.value)].differs.length > 0;
+                    entry.state.textContent = skipped ? (entry.touched ? '' : 'Välj själv')
+                        : entry.rows.length < entry.line.quantity ? `Bara ${entry.rows.length} av ${entry.line.quantity} finns`
+                        : other ? `Annat ${entry.choices[Number(entry.select.value)].differs.join(', ')}` : '';
+                    entry.state.style.color = '#b26a00';
+                    entry.tr.style.background = !skipped || entry.touched ? '' : '#fff4dc';
                 }
+                const open = entries.filter(entry => !entry.done && !entry.touched && entry.select.value === '').length;
+                note.textContent = open ? `${open} rader är inte säkra träffar och tas inte bort om du inte väljer ett kort i listan.` : '';
                 button.textContent = `Ta bort ${count} kort från SvenskaMagic`;
                 button.disabled = !count;
             }
 
             button.onclick = async () => {
                 const count = plan();
-                if (!confirm(`Ta bort ${count} kort från din have-lista på SvenskaMagic?`)) return;
+                const left = entries.filter(entry => !entry.touched && entry.select.value === '').length;
+                if (!confirm(`Ta bort ${count} kort från din have-lista på SvenskaMagic?`
+                    + (left ? `\n\n${left} osäkra rader lämnas kvar.` : ''))) return;
                 button.disabled = pick.disabled = true;
                 entries.forEach(entry => { entry.select.disabled = true; });
                 const work = entries.filter(entry => entry.rows.length);
@@ -1001,13 +1019,14 @@
                 button.hidden = true;
                 showUndo();
                 report(`${removed} av ${count} kort borttagna.${problem ? ` Stoppade: ${problem}` : ''}`
-                    + (removed < count ? ' Välj filen igen för att ta resten.' : ''));
+                    + (removed < count ? ' Välj filen igen för att ta resten.' : '')
+                    + (left ? ` ${left} osäkra rader lämnades kvar.` : ''));
             };
 
             report([`${entries.length} av ${lines.length} sålda rader finns på SvenskaMagic.`,
                 skipped.scanned && `Hoppade över ${skipped.scanned} som ligger i Scroll Rack.`,
                 skipped.done && `${skipped.done} togs bort tidigare.`].filter(Boolean).join(' '));
-            result.replaceChildren(
+            result.replaceChildren(note,
                 element('table', {className: 'table table-sm', style: 'background:#fff;'}, body), button);
             if (missing.length) {
                 result.append(element('details', {style: 'margin-top:10px;'},
