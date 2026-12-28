@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.21
+// @version      1.22
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -9,6 +9,7 @@
 // @match        https://svenskamagic.com/torget/index.php*
 // @grant        GM_xmlhttpRequest
 // @connect      localhost
+// @connect      mythicmarket.se
 // ==/UserScript==
 (function () {
     'use strict';
@@ -420,6 +421,113 @@
         const weightForm = weightPriced ? createWeightForm(weightPriced) : null;
         if (weightForm) addressBlock.appendChild(weightForm);
         addressBlock.appendChild(btn);
+    }
+
+    // ---------------------------------------------------------------------
+    // Cardmarket sale page: look for the order's cards in the Shopify store Mythic Market.
+    // The store's public product list says which singles are in stock, so nothing is opened when
+    // none of them are. Otherwise the app "Mythic Market Lager" opens with the cards in the link,
+    // in the same format as ArticlesInPaidOrders.csv. It does the exact matching and the removal,
+    // and recognises a card whether it came from this button or from the file.
+    // ---------------------------------------------------------------------
+    const SHOP_ID = 'shopify-stock';
+    const SHOP_PRODUCTS = 'https://mythicmarket.se/products.json?limit=250&page=';
+    const SHOP_APP = 'https://admin.shopify.com/store/mythicmagicmarket/apps/mythic-market-lager';
+    // Cardmarket's numbers in data-condition and data-language.
+    const CM_CONDITIONS = ['', 'MT', 'NM', 'EX', 'GD', 'LP', 'PL', 'PO'];
+    const CM_LANGUAGES = ['', 'English', 'French', 'German', 'Spanish', 'Italian', 'S-Chinese', 'Japanese',
+        'Portuguese', 'Russian', 'Korean', 'T-Chinese'];
+
+    // The single cards on the order page, with the values ArticlesInPaidOrders.csv has for them.
+    function readOrderCards() {
+        return Array.from(document.querySelectorAll('tr[data-article-id][data-condition]')).map(row => {
+            const at = name => (row.getAttribute(`data-${name}`) ?? '').trim();
+            const has = label => !!row.querySelector(
+                `[aria-label="${label}"], [data-bs-original-title="${label}"], [title="${label}"]`);
+            return {
+                productId: at('product-id'), quantity: at('amount'), name: at('name'), expansion: at('expansion-name'),
+                comment: at('comment'), condition: CM_CONDITIONS[at('condition')] ?? '', number: at('number'),
+                language: CM_LANGUAGES[at('language')] ?? '', foil: has('Foil'), signed: has('Signed'),
+            };
+        });
+    }
+
+    function soldCardsCsv(orderId, cards) {
+        const rows = [['Magic the Gathering Singles', 'Product ID', '-', 'Name', 'Expansion', 'Comments', 'Condition',
+            'Collector Number', 'Language', 'Order ID', 'isFoil', 'isSigned']];
+        for (const card of cards) {
+            rows.push(['', card.productId, card.quantity, card.name, card.expansion, card.comment, card.condition,
+                card.number, card.language, orderId, card.foil, card.signed]);
+        }
+        return rows.map(row => row.map(value => {
+            const text = String(value);
+            return /[;"\r\n]/.test(text) ? `"${text.replace(/"/g, '""')}"` : text;
+        }).join(';')).join('\n');
+    }
+
+    function shopProducts(page) {
+        return new Promise((resolve, reject) => {
+            const fail = () => reject(new Error('Butiken svarar inte. Försök igen om en stund.'));
+            GM_xmlhttpRequest({
+                method: 'GET', url: SHOP_PRODUCTS + page, timeout: 20000, onerror: fail, ontimeout: fail,
+                onload: res => {
+                    try {
+                        if (res.status !== 200) throw new Error(`HTTP ${res.status}`);
+                        resolve(JSON.parse(res.responseText).products);
+                    } catch (err) {
+                        console.error('[shopify-stock]', err);
+                        fail();
+                    }
+                },
+            });
+        });
+    }
+
+    // Names of the singles in stock. A title is the card name, then " - set" or " (version)".
+    async function shopCardKeys() {
+        const keys = new Set();
+        for (let page = 1; ; page++) {
+            const products = await shopProducts(page);
+            for (const {product_type: type, title, variants} of products) {
+                if (type === 'Singel' && variants.some(v => v.available)) keys.add(cardKey(title.split(/\s+[-–]\s|\s+\(/)[0]));
+            }
+            if (products.length < 250) return keys;
+        }
+    }
+
+    function injectShopButton() {
+        const addressBlock = document.querySelector('#ShippingAddress');
+        const orderId = location.pathname.match(/\/Orders\/(\d+)/)?.[1];
+        // Purchases have an address too, but their title is "Purchase #…".
+        if (!addressBlock || !orderId || !/^Sale\b/.test(document.title) || document.getElementById(SHOP_ID)) return;
+        const btn = element('button', {type: 'button', innerText: 'Ta bort kort från Shopify'});
+        btn.style.cssText = 'padding: 8px 14px; background: #1a73e8; color: white; border: none; border-radius: 4px; cursor: pointer; font-size: 13px;';
+        const result = element('div', {role: 'status'});
+        result.style.cssText = 'margin-top: 6px; font-size: 13px;';
+        const wrap = element('div', {id: SHOP_ID}, btn, result);
+        wrap.style.cssText = 'margin-top: 10px;';
+        btn.onclick = async () => {
+            btn.disabled = true;
+            result.textContent = 'Söker i butiken …';
+            try {
+                const inStock = await shopCardKeys();
+                const found = readOrderCards().filter(card => inStock.has(cardKey(card.name)));
+                if (!found.length) {
+                    result.textContent = 'Inget av korten finns i butiken.';
+                } else {
+                    const href = `${SHOP_APP}?order=${encodeURIComponent(soldCardsCsv(orderId, found))}`;
+                    const names = [...new Set(found.map(card => card.name))].join(', ');
+                    // The link stays in case the browser blocks the new tab.
+                    result.replaceChildren(`Finns kanske i butiken: ${names}. `,
+                        element('a', {href, target: '_blank', rel: 'noopener', textContent: 'Öppna i Shopify'}));
+                    window.open(href, '_blank', 'noopener');
+                }
+            } catch (err) {
+                result.textContent = err.message;
+            }
+            btn.disabled = false;
+        };
+        addressBlock.appendChild(wrap);
     }
 
     // ---------------------------------------------------------------------
@@ -1038,7 +1146,8 @@
     }
 
     const injectSvm = () => { injectSvmButton(); injectSoldPanel(); };
-    const inject = location.hostname.endsWith('svenskamagic.com') ? injectSvm : injectButton;
+    const injectCardmarket = () => { injectButton(); injectShopButton(); };
+    const inject = location.hostname.endsWith('svenskamagic.com') ? injectSvm : injectCardmarket;
     inject();
     const observer = new MutationObserver(inject);
     observer.observe(document.body, {childList: true, subtree: true});
