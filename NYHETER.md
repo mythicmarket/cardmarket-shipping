@@ -2,6 +2,10 @@
 
 Avsnittet för den version som släpps visas i programmet när uppdateringen finns. Skriv det för den som använder programmet.
 
+## 2.1.4
+
+- Ordrar med fraktsättet "Insured Letter (1:a-klassbrev Rek)" skrivs ut som rek. Förut kände programmet inte igen fraktsättet.
+
 ## 2.1.3
 
 - "c/o" skrivs bara framför köparens extra adressrad när köparen själv har skrivit det. Förut fick alla extrarader det, till exempel "c/o Citofono a sinistra" (porttelefonen till vänster).

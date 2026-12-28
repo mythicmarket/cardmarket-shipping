@@ -39,9 +39,11 @@ class CardmarketShippingApplicationTests {
     private PostNordConfig postNord;
 
     @Test
-    void dhlOrdersBecomeRekPaidByInvoice() {
+    void insuredLettersAndDhlOrdersBecomeRekPaidByInvoice() {
         // Utan FE (eller FR) nekar PostNord rek.
-        assertEquals(new PostNordConfig.ServiceEntry("RR", "FE"), postNord.resolveService("DHL Package size S"));
+        PostNordConfig.ServiceEntry rek = new PostNordConfig.ServiceEntry("RR", "FE");
+        assertEquals(rek, postNord.resolveService("Insured Letter (1:a-klassbrev Rek)"));
+        assertEquals(rek, postNord.resolveService("DHL Package size S"));
         assertEquals("UX", postNord.resolveService("Priority Letter").getCode());
     }
 
