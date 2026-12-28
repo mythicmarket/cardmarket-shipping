@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.19
+// @version      1.20
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -563,7 +563,463 @@
         block.appendChild(wrap);
     }
 
-    const inject = location.hostname.endsWith('svenskamagic.com') ? injectSvmButton : injectButton;
+    // ---------------------------------------------------------------------
+    // SvenskaMagic: remove cards sold on Cardmarket from the have list
+    // (Torget → Min have/want). Reads the same ArticlesInPaidOrders.csv as Scroll Rack:
+    //   1. a search per name in "Ändra din have" gives the rows with id, set and condition,
+    //   2. the chosen rows are sent like SvenskaMagic's own form does when the bin is ticked,
+    //      but with only those rows in it, and the search is repeated to see that they are gone.
+    // SvenskaMagic's own CSV export was tried first, but its job queue can stand still for minutes.
+    // Only sure matches are ticked beforehand. Removed cards are saved as a CSV that
+    // SvenskaMagic can import again.
+    // ---------------------------------------------------------------------
+    const SOLD_ID = 'svm-sold';
+    const SOLD_HANDLED = 'svm-sold-handled'; // order line → number of copies already removed
+    const SOLD_LOG = 'svm-sold-log';
+    const SVM_SEARCH = '/torget/index.php?action=sok&what=change_have&order=datum&antalkortpersida=1000&query=';
+    const CONDITIONS = {
+        MT: 'Near Mint', NM: 'Near Mint', EX: 'Excellent', GD: 'Fine', LP: 'Good', PL: 'Poor', PO: 'Poor',
+    };
+    const LANGUAGES = {
+        English: 'Engelska', Italian: 'Italienska', French: 'Franska', German: 'Tyska', Spanish: 'Spanska',
+        Portuguese: 'Portugisiska', Russian: 'Ryska', Japanese: 'Japanska', Korean: 'Koreanska',
+        'S-Chinese': 'F. Kinesiska', 'T-Chinese': 'T. Kinesiska',
+    };
+
+    const plain = text => text.normalize('NFD').replace(/[\u0300-\u036f]/g, '').toLowerCase()
+        .replace(/['’]/g, '').replace(/&/g, ' and ').replace(/[^a-z0-9]+/g, ' ').trim();
+
+    // Only the front of double-faced cards: the two sites write the back differently.
+    const frontName = name => name.replace(/\s*\(V\.\d+\)/g, '').replace(/ v\. ?\w+$/, '').split(/\s\/\/?\s/)[0].trim();
+    const cardKey = name => plain(frontName(name));
+
+    // Expansions that are named differently, Cardmarket's name first. Everything is compared
+    // after plain() and without the parts setKey() strips, so only real differences are listed.
+    const SET_ALIASES = Object.fromEntries([
+        ['Fourth Edition', '4th Edition'], ['Fifth Edition', '5th Edition'], ['Sixth Edition', '6th Edition'],
+        ['Seventh Edition', '7th Edition'], ['Eighth Edition', '8th Edition'], ['Ninth Edition', '9th Edition'],
+        ['Tenth Edition', '10th Edition'], ['Core 2019', 'Core Set 2019'], ['Core 2020', 'Core Set 2020'],
+        ['Core 2021', 'Core Set 2021'], ['Ravnica: City of Guilds', 'Ravnica'],
+        ['Commander Anthology II', 'Commander Anthology 2018'], ['Mystical Archive', 'Strixhaven Mystical Archive'],
+        ['Enchanting Tales', 'Wilds of Eldraine: Enchanting Tales'],
+        ['Retro Frame Artifacts', "The Brothers' War Retro Artifacts"],
+        ['The Lord of the Rings: Tales of Middle-earth Holiday Release', 'The Lord of the Rings Holiday Release'],
+        ['Universes Beyond: Warhammer 40,000', 'Warhammer 40K Commander'],
+        ['Commander: Ikoria', 'Commander 2020'], ['Commander: Strixhaven', 'Commander 2021'],
+        ['Commander: Innistrad: Midnight Hunt', 'Midnight Hunt Commander'],
+        ['Commander: Innistrad: Crimson Vow', 'Crimson Vow Commander'],
+        ['Commander: Kamigawa: Neon Dynasty', 'Neon Dynasty Commander'],
+        ['Commander: Streets of New Capenna', 'New Capenna Commander'],
+        ['Commander: The Lord of the Rings: Tales of Middle-earth', 'Tales of Middle-earth Commander'],
+        ['Time Spiral Remastered: Extras', 'Time Spiral Remastered Timeshifted'],
+    ].map(([from, to]) => [plain(from), to]));
+
+    // "Commander: Modern Horizons 3: Extras" and "Modern Horizons 3 Commander Variants" → the same key.
+    function setKey(expansion) {
+        let name = SET_ALIASES[plain(expansion)] ?? expansion;
+        let kind = '';
+        if (/^Secret Lair Drop/i.test(name)) return 'secret lair';
+        if (/^Mystery Booster 2/i.test(name)) return 'mystery booster 2';
+        name = name.replace(/^Universes Beyond: /i, '').replace(/^Magic: The Gathering (?=Foundations)/i, '');
+        const strip = (pattern, tag) => {
+            if (!pattern.test(name)) return;
+            name = name.replace(pattern, '');
+            kind += tag;
+        };
+        strip(/^Promo Packs - |: Promos$/i, '|promo');
+        strip(/: Extras$| Extras$| Variants$| - (Borderless|Showcase|Retro|Foils)$| Collector Boosters$| Halo Foils$/i, '|extra');
+        strip(/^Commander: | Commander$/i, '|commander');
+        return plain(name).replace(/^the /, '') + kind;
+    }
+
+    const baseSet = expansion => setKey(expansion).split('|')[0];
+
+    // Splits CSV text into rows of fields. Quoted fields may hold separators, quotes and line breaks.
+    function parseCsv(text, separator) {
+        const rows = [];
+        let row = [], field = '', quoted = false;
+        for (let i = 0; i < text.length; i++) {
+            const ch = text[i];
+            if (quoted) {
+                if (ch !== '"') field += ch;
+                else if (text[i + 1] === '"') { field += '"'; i++; }
+                else quoted = false;
+            } else if (ch === '"' && field === '') quoted = true;
+            else if (ch === separator) { row.push(field); field = ''; }
+            else if (ch === '\n') { row.push(field.replace(/\r$/, '')); rows.push(row); row = []; field = ''; }
+            else field += ch;
+        }
+        if (field || row.length) { row.push(field); rows.push(row); }
+        return rows;
+    }
+
+    // Cards in Scroll Rack are never on SvenskaMagic. Their comment is batch and position: 38A_71, 14A-1_162.
+    const IN_SCROLL_RACK = /^.+_\d+$/;
+    // "F1", "B3, D1": boxes outside Scroll Rack. Comments in ordinary text describe the card.
+    const BOX = /^[^a-z]+$/;
+
+    // Cardmarket's ArticlesInPaidOrders.csv: one section per category, each with its own heading row.
+    // Field 3 is the number of copies and field 4 the name, the others are found by heading.
+    function parseSoldCards(text) {
+        const lines = new Map();
+        let singles = false, column = {};
+        for (const row of parseCsv(text.replace(/^\ufeff/, ''), ';')) {
+            if (row[1] === 'Product ID') {
+                singles = /singles/i.test(row[0]);
+                column = Object.fromEntries(row.map((heading, i) => [heading.trim(), i]));
+                continue;
+            }
+            const quantity = Number(row[2]);
+            if (!singles || !(quantity > 0)) continue;
+            const at = heading => (row[column[heading]] ?? '').trim();
+            const line = {
+                quantity, name: row[3].trim(), expansion: at('Expansion'), comment: at('Comments'),
+                condition: at('Condition'), number: at('Collector Number'), language: at('Language'),
+                foil: at('isFoil') === 'true', signed: at('isSigned') === 'true', orderId: at('Order ID'),
+            };
+            line.key = [line.orderId, row[1], line.condition, line.language, line.foil, line.signed, line.comment].join('|');
+            line.scanned = IN_SCROLL_RACK.test(line.comment);
+            const same = lines.get(line.key);
+            if (same) same.quantity += quantity;
+            else lines.set(line.key, line);
+        }
+        return [...lines.values()];
+    }
+
+    // Rows in SvenskaMagic's "Ändra din have" page. The set select reads "Tarkir: Dragonstorm (v. 274)"
+    // where v. is the collector number; cards with one printing have plain text instead of a select.
+    function readHaveRows(doc) {
+        return Array.from(doc.querySelectorAll('input[name^="hid["]')).map(hidden => {
+            const id = hidden.value;
+            const field = name => doc.querySelector(`[name="${name}[${id}]"]`);
+            const cells = field('delete')?.closest('tr')?.cells;
+            if (!cells) return null;
+            const select = field('edit_kortid');
+            const set = (select?.tagName === 'SELECT' ? select.selectedOptions[0]?.textContent : cells[2].textContent)
+                ?.replace(/\s+/g, ' ').trim() ?? '';
+            const version = set.match(/ \(v\. ?(\w+)\)$/);
+            return {
+                id, name: cells[1].textContent.replace(/\s+/g, ' ').trim(),
+                expansion: version ? set.slice(0, version.index) : set, number: version?.[1] ?? '',
+                condition: field('edit_skick')?.value ?? '', language: field('edit_sprak')?.value ?? '',
+                foil: !!field('edit_foil')?.checked, signed: !!field('edit_sign')?.checked,
+                trade: !!field('edit_byte')?.checked, sell: !!field('edit_salu')?.checked,
+                hidden: !!field('edit_dold')?.checked, price: field('edit_pris')?.value ?? '',
+                currency: field('edit_lang_id')?.selectedOptions?.[0]?.textContent.trim() || 'SEK',
+                comment: field('edit_komm')?.value ?? '', image: field('edit_url')?.value ?? '',
+                quantity: Number(field('edit_antal')?.value) || 1,
+            };
+        }).filter(Boolean);
+    }
+
+    // What differs between a sold card and a row in the list. Empty = sure match.
+    function differences(line, row) {
+        const out = [];
+        if (setKey(line.expansion) !== setKey(row.expansion)) out.push('utgåva');
+        else if (row.number && row.number.replace(/^0+/, '') !== line.number.replace(/^0+/, '')) out.push('nummer');
+        else if (!row.number && /\(V\.\d+\)/.test(line.name)) out.push('nummer');
+        if (line.foil !== row.foil) out.push('foil');
+        if (line.signed !== row.signed) out.push('signerat');
+        if (LANGUAGES[line.language] !== row.language) out.push('språk');
+        if (CONDITIONS[line.condition] !== row.condition) out.push('skick');
+        return out;
+    }
+
+    // Identical copies in the list become one choice, the best choice first. A row holding
+    // several copies can't be removed without taking them all, so those are left alone.
+    // Other sets are only offered when the sold card's set is unknown here, which can mean
+    // that SET_ALIASES lacks a name. sets = knownSets().
+    function choicesFor(line, rows, sets) {
+        const groups = new Map();
+        const set = baseSet(line.expansion);
+        for (const row of rows) {
+            if (row.quantity !== 1 || cardKey(row.name) !== cardKey(line.name)) continue;
+            if (sets.has(set) && baseSet(row.expansion) !== set) continue;
+            const key = [row.expansion, row.number, row.condition, row.language, row.foil, row.signed].join('|');
+            if (!groups.has(key)) groups.set(key, {key, row, rows: [], differs: differences(line, row)});
+            groups.get(key).rows.push(row);
+        }
+        const weight = {utgåva: 100, foil: 50, signerat: 50, nummer: 20, språk: 10, skick: 1};
+        const cost = choice => choice.differs.reduce((sum, d) => sum + weight[d], 0);
+        const choices = [...groups.values()].sort((a, b) => cost(a) - cost(b));
+        // Cheapest first: identical copies with different prices, and buyers take the cheapest.
+        for (const choice of choices) choice.rows.sort((a, b) => Number(a.price) - Number(b.price));
+        // Two variants in the same extras set (borderless, showcase) that both fit: not sure which one it was.
+        choices.sure = choices.length > 0 && !choices[0].differs.length && !(choices[1] && !choices[1].differs.length);
+        return choices;
+    }
+
+    const readStore = (key, fallback) => JSON.parse(localStorage.getItem(key) ?? 'null') ?? fallback;
+    const writeStore = (key, value) => localStorage.setItem(key, JSON.stringify(value));
+
+    async function svmFetch(url, options) {
+        const res = await fetch(url, {credentials: 'same-origin', ...options});
+        if (!res.ok) throw new Error(`SvenskaMagic svarade ${res.status}.`);
+        return res;
+    }
+
+    // The search page for one card name. Throws when the page isn't the list (logged out, changed site).
+    async function haveSearch(name) {
+        const html = await (await svmFetch(SVM_SEARCH + encodeURIComponent(name))).text();
+        const doc = new DOMParser().parseFromString(html, 'text/html');
+        if (!/Antal kort:/.test(doc.body.textContent)) {
+            throw new Error('Kunde inte läsa din have-lista. Är du inloggad på SvenskaMagic?');
+        }
+        return doc;
+    }
+
+    // baseSet() of every set SvenskaMagic knows, from the set filter on the search page.
+    function knownSets(doc) {
+        const options = doc.querySelectorAll('form select[name="expansion"] option');
+        return new Set(Array.from(options).map(option => baseSet(option.textContent.trim())));
+    }
+
+    // Removes the given rows the way the form does when the bin is ticked and Spara is pressed.
+    // Returns the rows that are gone afterwards.
+    async function removeRows(name, rows) {
+        const doc = await haveSearch(name);
+        const current = new Map(readHaveRows(doc).map(row => [row.id, row]));
+        const same = row => {
+            const now = current.get(row.id);
+            return now && now.name === row.name && now.expansion === row.expansion && now.quantity === 1;
+        };
+        const targets = rows.filter(same);
+        if (!targets.length) return [];
+        const form = doc.querySelector('input[name="action"][value="update_have"]')?.form;
+        if (!form) throw new Error('Hittar inte formuläret på SvenskaMagic. Sidan kan ha gjorts om.');
+        const ids = new Set(targets.map(row => row.id));
+        const body = new URLSearchParams();
+        for (const [field, value] of new FormData(form)) {
+            const id = field.match(/\[(\d+)\]$/)?.[1];
+            if (!id || ids.has(id)) body.append(field, value);
+        }
+        for (const id of ids) {
+            body.set(`update[${id}]`, 'true');
+            body.set(`delete[${id}]`, 'on');
+        }
+        let failed = null;
+        try {
+            await svmFetch(new URL(form.getAttribute('action'), location.href), {method: 'POST', body});
+        } catch (err) {
+            failed = err; // SvenskaMagic may still have removed them, so look before giving up
+        }
+        try {
+            const left = new Set(readHaveRows(await haveSearch(name)).map(row => row.id));
+            return targets.filter(row => !left.has(row.id));
+        } catch (err) {
+            if (failed) throw failed;
+            // Sent but not checked: count them as gone, otherwise the next run could take more copies.
+            console.warn('[svm-sold] Could not check the removal', err);
+            return targets;
+        }
+    }
+
+    // Same columns as SvenskaMagic's export. An empty SVM ID makes the import add the card again.
+    function removedCsv(log) {
+        const yesNo = value => (value ? 'Ja' : 'Nej');
+        const quote = value => (/[",\n]/.test(value) ? `"${String(value).replace(/"/g, '""')}"` : value);
+        return [
+            ['SVM ID', 'Antal', 'Namn', 'Exp', 'Skick', 'Språk', 'Signerad', 'Foil', 'För Byte', 'För Sälj', 'Dold',
+                'Pris', 'Valuta', 'Kommentar', 'Bild'],
+            ...log.map(({row}) => ['', 1, row.name.replace(/ v\. ?\w+$/, ''), row.expansion, row.condition, row.language,
+                yesNo(row.signed), yesNo(row.foil), yesNo(row.trade), yesNo(row.sell), yesNo(row.hidden),
+                row.price, row.currency, row.comment, row.image]),
+        ].map(fields => fields.map(quote).join(',')).join('\r\n');
+    }
+
+    function element(tag, props = {}, ...children) {
+        const node = Object.assign(document.createElement(tag), props);
+        node.append(...children);
+        return node;
+    }
+
+    function injectSoldPanel() {
+        if (new URLSearchParams(location.search).get('what') !== 'havewant') return;
+        const heading = Array.from(document.querySelectorAll('h1')).find(h => /have\/want/i.test(h.textContent));
+        if (!heading || document.getElementById(SOLD_ID)) return;
+
+        const file = element('input', {type: 'file', accept: '.csv', hidden: true});
+        const pick = element('button', {type: 'button', className: 'btn btn-primary btn-sm', textContent: 'Välj orderfil'});
+        const undo = element('button', {type: 'button', className: 'btn btn-outline-secondary btn-sm', textContent: 'Spara borttagna som CSV'});
+        const status = element('div', {role: 'status'});
+        const result = element('div');
+        status.style.cssText = 'margin-top:8px;font-weight:600;';
+        const panel = element('section', {id: SOLD_ID},
+            element('h2', {textContent: 'Ta bort sålda från Cardmarket', style: 'font-size:18px;margin:0 0 4px;'}),
+            element('p', {
+                textContent: 'Välj ArticlesInPaidOrders.csv från Cardmarket. Inget tas bort förrän du har sett listan och godkänt den.',
+                style: 'margin:0 0 8px;',
+            }),
+            element('div', {style: 'display:flex;gap:8px;flex-wrap:wrap;'}, pick, undo, file), status, result);
+        panel.style.cssText = 'margin:12px 0 20px;padding:14px;border:1px solid #b8c7d9;border-radius:8px;background:#f5f9ff;';
+        heading.parentElement.insertBefore(panel, heading.nextElementSibling?.nextElementSibling ?? null);
+
+        const report = text => { status.textContent = text; };
+        const showUndo = () => { undo.hidden = !readStore(SOLD_LOG, []).length; };
+        showUndo();
+        undo.onclick = () => {
+            const url = URL.createObjectURL(new Blob(['\ufeff' + removedCsv(readStore(SOLD_LOG, []))], {type: 'text/csv'}));
+            element('a', {href: url, download: 'borttagna-fran-svenskamagic.csv'}).click();
+            setTimeout(() => URL.revokeObjectURL(url), 10000);
+        };
+        pick.onclick = () => file.click();
+        file.onchange = async () => {
+            const chosen = file.files[0];
+            file.value = '';
+            if (!chosen) return;
+            pick.disabled = true;
+            result.replaceChildren();
+            try {
+                await matchFile(await chosen.text());
+            } catch (err) {
+                console.error('[svm-sold]', err);
+                report(err.message);
+            }
+            pick.disabled = false;
+        };
+
+        async function matchFile(text) {
+            const handled = readStore(SOLD_HANDLED, {});
+            const all = parseSoldCards(text);
+            if (!all.length) throw new Error('Hittade inga kort. Är det filen ArticlesInPaidOrders från Cardmarket?');
+            // Cardmarket merges identical copies and shows one comment, which only says that the first
+            // copy is in Scroll Rack. The others may not be, so they are listed but never ticked.
+            const outside = all.map(line => ({...line, quantity: line.quantity - (line.scanned ? 1 : 0)}))
+                .filter(line => line.quantity > 0);
+            const lines = outside.map(line => ({...line, quantity: line.quantity - (handled[line.key] ?? 0)}))
+                .filter(line => line.quantity > 0);
+            const skipped = {scanned: all.length - outside.length, done: outside.length - lines.length};
+            if (!lines.length) return report('Inget att ta bort: korten ligger i Scroll Rack eller är redan borttagna.');
+            const wanted = [...new Map(lines.map(line => [cardKey(line.name), frontName(line.name)])).values()];
+            const rows = [];
+            let sets = null;
+            for (let i = 0; i < wanted.length; i += 3) {
+                report(`Letar upp korten på SvenskaMagic: ${i} av ${wanted.length}`);
+                const docs = await Promise.all(wanted.slice(i, i + 3).map(haveSearch));
+                sets ??= knownSets(docs[0]);
+                rows.push(...docs.flatMap(readHaveRows));
+            }
+            // A search for "Lightning Helix" can also show up in the one for "Helix".
+            showChoices(lines, sets, [...new Map(rows.map(row => [row.id, row])).values()], skipped);
+        }
+
+        function showChoices(lines, sets, rows, skipped) {
+            const button = element('button', {type: 'button', className: 'btn btn-danger'});
+            const body = element('tbody');
+            const missing = [];
+            const entries = [];
+            for (const line of lines) {
+                const choices = choicesFor(line, rows, sets);
+                if (!choices.length) {
+                    const several = rows.some(row => row.quantity > 1 && cardKey(row.name) === cardKey(line.name));
+                    missing.push(`${line.quantity} ${line.name} (${line.expansion}${several ? ', ligger flera på en rad: ändra antalet själv' : ''})`);
+                    continue;
+                }
+                const select = element('select', {className: 'form-control form-control-sm'}, new Option('Ta inte bort', ''));
+                choices.forEach((choice, i) => {
+                    const {row, differs} = choice;
+                    const facts = [row.expansion + (row.number ? ` nr ${row.number}` : ''), row.condition, row.language,
+                        row.foil && 'foil', row.signed && 'signerat', `${choice.rows[0].price} kr`, `${choice.rows.length} st`];
+                    select.add(new Option(facts.filter(Boolean).join(' · ')
+                        + (differs.length ? ` (annat: ${differs.join(', ')})` : ''), String(i)));
+                });
+                const facts = [line.expansion, line.number && `nr ${line.number}`, line.condition, line.language,
+                    line.foil && 'foil', line.signed && 'signerat', line.scanned ? `ett ex till ligger på ${line.comment}` : line.comment && `”${line.comment}”`];
+                const state = element('td', {style: 'white-space:nowrap;'});
+                const tr = element('tr', {},
+                    element('td', {textContent: `${line.quantity} st`, style: 'white-space:nowrap;'}),
+                    element('td', {}, element('strong', {textContent: line.name}), element('br'),
+                        element('small', {textContent: facts.filter(Boolean).join(' · ')})),
+                    element('td', {}, select), state);
+                const entry = {line, choices, select, state, tr};
+                select.onchange = () => { entry.touched = true; refresh(); };
+                entries.push(entry);
+            }
+            const ticked = ({line, choices}) => choices.sure && !line.scanned && !BOX.test(line.comment);
+            entries.sort((a, b) => ticked(b) - ticked(a));
+            body.append(...entries.map(entry => entry.tr));
+
+            // Rows each entry will remove. Two order lines never get the same copy.
+            function plan() {
+                const taken = new Set();
+                for (const entry of entries) {
+                    const choice = entry.done || entry.select.value === '' ? null : entry.choices[Number(entry.select.value)];
+                    entry.rows = (choice?.rows ?? []).filter(row => !taken.has(row.id)).slice(0, entry.line.quantity);
+                    entry.rows.forEach(row => taken.add(row.id));
+                }
+                return taken.size;
+            }
+
+            function refresh() {
+                for (const entry of entries) {
+                    if (entry.done || entry.touched) continue;
+                    entry.select.value = ticked(entry) ? '0' : '';
+                }
+                const count = plan();
+                for (const entry of entries) {
+                    if (entry.done) continue;
+                    const short = entry.select.value !== '' && entry.rows.length < entry.line.quantity;
+                    entry.state.textContent = short ? `Bara ${entry.rows.length} av ${entry.line.quantity} finns` : '';
+                    entry.tr.style.opacity = entry.select.value === '' ? '0.6' : '1';
+                }
+                button.textContent = `Ta bort ${count} kort från SvenskaMagic`;
+                button.disabled = !count;
+            }
+
+            button.onclick = async () => {
+                const count = plan();
+                if (!confirm(`Ta bort ${count} kort från din have-lista på SvenskaMagic?`)) return;
+                button.disabled = pick.disabled = true;
+                entries.forEach(entry => { entry.select.disabled = true; });
+                const work = entries.filter(entry => entry.rows.length);
+                let removed = 0;
+                let problem = '';
+                for (const entry of work) {
+                    report(`Tar bort: ${removed} av ${count}`);
+                    entry.state.textContent = 'Tar bort …';
+                    let gone = [];
+                    try {
+                        gone = await removeRows(frontName(entry.rows[0].name), entry.rows);
+                    } catch (err) {
+                        console.error('[svm-sold]', err);
+                        problem = err.message;
+                    }
+                    if (gone.length) {
+                        const handled = readStore(SOLD_HANDLED, {});
+                        handled[entry.line.key] = (handled[entry.line.key] ?? 0) + gone.length;
+                        writeStore(SOLD_HANDLED, handled);
+                        const when = new Date().toISOString();
+                        writeStore(SOLD_LOG, [...readStore(SOLD_LOG, []), ...gone.map(row => ({when, order: entry.line.orderId, row}))].slice(-1000));
+                        removed += gone.length;
+                    }
+                    entry.done = true;
+                    entry.state.textContent = gone.length === entry.line.quantity ? 'Borttaget ✓' : `${gone.length} av ${entry.line.quantity} borttagna`;
+                    entry.state.style.color = gone.length === entry.rows.length ? '#2e7d32' : '#c62828';
+                    if (problem) break; // e.g. logged out: the rest would fail the same way
+                }
+                pick.disabled = false;
+                button.hidden = true;
+                showUndo();
+                report(`${removed} av ${count} kort borttagna.${problem ? ` Stoppade: ${problem}` : ''}`
+                    + (removed < count ? ' Välj filen igen för att ta resten.' : ''));
+            };
+
+            report([`${entries.length} av ${lines.length} sålda rader finns på SvenskaMagic.`,
+                skipped.scanned && `Hoppade över ${skipped.scanned} som ligger i Scroll Rack.`,
+                skipped.done && `${skipped.done} togs bort tidigare.`].filter(Boolean).join(' '));
+            result.replaceChildren(
+                element('table', {className: 'table table-sm', style: 'background:#fff;'}, body), button);
+            if (missing.length) {
+                result.append(element('details', {style: 'margin-top:10px;'},
+                    element('summary', {textContent: `Hittades inte på SvenskaMagic (${missing.length})`}),
+                    missing.join(', ')));
+            }
+            refresh();
+        }
+    }
+
+    const injectSvm = () => { injectSvmButton(); injectSoldPanel(); };
+    const inject = location.hostname.endsWith('svenskamagic.com') ? injectSvm : injectButton;
     inject();
     const observer = new MutationObserver(inject);
     observer.observe(document.body, {childList: true, subtree: true});
