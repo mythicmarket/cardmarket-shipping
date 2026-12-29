@@ -48,6 +48,12 @@ class CardmarketShippingApplicationTests {
     }
 
     @Test
+    void parcelsAbroadBecomeTrackedLetters() {
+        assertEquals("34", postNord.resolveService("Tracked Letter").getCode());
+        assertEquals(postNord.resolveService("Tracked Letter"), postNord.resolveService("Postpaket utrikes"));
+    }
+
+    @Test
     void startsWithoutSettingsAndSaysWhatIsMissing() throws Exception {
         mvc.perform(get("/api/app/status"))
                 .andExpect(status().isOk())

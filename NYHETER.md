@@ -2,6 +2,11 @@
 
 Avsnittet för den version som släpps visas i programmet när uppdateringen finns. Skriv det för den som använder programmet.
 
+## 2.1.5
+
+- Ordrar med fraktsättet "Postpaket utrikes" skrivs ut som spårat brev (Tracked Letter). Förut kände programmet inte igen fraktsättet.
+- På de ordrarna väljer du brev eller låda ovanför knappen, och vikten fylls i efter antalet kort. Kräver userscript 1.24.
+
 ## 2.1.4
 
 - Ordrar med fraktsättet "Insured Letter (1:a-klassbrev Rek)" skrivs ut som rek. Förut kände programmet inte igen fraktsättet.

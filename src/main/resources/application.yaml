@@ -55,11 +55,12 @@ postnord:
       aliases:
         - "DHL Package size S"
         - "Insured Letter (1:a-klassbrev Rek)"
-    "34": # Tracked Letter
+    "34": # Tracked Letter, högst 2 kg. Även utrikes postpaket, som går lika bra som spårat brev.
       addon:
       aliases:
         - "International Registered Letter (Online)"
         - "Tracked Letter"
+        - "Postpaket utrikes"
 
   defaultPackageType: "EN" # PostNord package type code EN = envelope/letter
   testMode: ${POSTNORD_TEST_MODE:false} # set to false for production

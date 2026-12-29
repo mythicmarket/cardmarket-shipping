@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.23
+// @version      1.24
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -100,7 +100,7 @@
 
     // ---------------------------------------------------------------------
     // Services priced by the booked weight. Cardmarket only gives the shipping
-    // method's maximum (2000 g for DHL, 200 g for Tracked Letter), so the weight is
+    // method's maximum (2000 g for DHL, 1000 g for Postpaket utrikes, 200 g for Tracked Letter), so the weight is
     // estimated from the cards and can be corrected before booking.
     // Tracked Letter costs a fixed price plus a price per kg, and PostNord charges
     // extra when the booked weight is wrong, so it is never estimated below minGrams.
@@ -113,6 +113,8 @@
         'DHL Package size S': {title: 'Skickas som rek', minGrams: 1, packagingKey: 'postnord-label-rek-packaging'},
         'Tracked Letter': TRACKED_LETTER,
         'International Registered Letter (Online)': TRACKED_LETTER,
+        // Parcels abroad are sent as Tracked Letter (application.yaml).
+        'Postpaket utrikes': TRACKED_LETTER,
     };
     // Weight of the packaging itself. The box is measured: 34 cards in a box weighed 90 g.
     const PACKAGING = {brev: {name: 'Brev', grams: 15}, lada: {name: 'Låda', grams: 22}};
