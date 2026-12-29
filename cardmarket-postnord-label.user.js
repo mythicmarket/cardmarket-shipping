@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.22
+// @version      1.23
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -28,8 +28,9 @@
         'Poland': /^(\d{2}-\d{3})\s+(.+)$/,
         'Netherlands': /^(\d{4}\s?[A-Za-z]{2})\s+(.+)$/,
         'Ireland': /^([A-Za-z][A-Za-z0-9]{2}\s?[A-Za-z0-9]{4})\s+(.+)$/,
-        'Latvia': /^(LV-?\d{4})\s+(.+)$/i,
-        'Lithuania': /^(LT-?\d{5})\s+(.+)$/i,
+        // Buyers write the country prefix or leave it out: "LT-11201 Vilnius", "11201 Vilnius".
+        'Latvia': /^((?:LV[-\s]?)?\d{4})\s+(.+)$/i,
+        'Lithuania': /^((?:LT[-\s]?)?\d{5})\s+(.+)$/i,
         'Estonia': /^(\d{5})\s+(.+)$/,
         // "110 00 Praha": the default pattern would read zip "110", city "00 Praha".
         'Czech Republic': /^([A-Za-z]{0,2}-?\d{3}\s?\d{2})\s+(.+)$/,
