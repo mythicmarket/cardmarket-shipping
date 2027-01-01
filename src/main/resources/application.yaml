@@ -82,6 +82,12 @@ labels:
   # Namnteckning som bild (PNG/JPG), sökväg relativt datamappen
   signature-image: ${SIGNATURE_IMAGE:signature.png}
 
+# Fakturaunderlag för ospårade brev i PostNords eLIN
+elin:
+  service-code: UX
+  ssid: ${ELIN_SSID:} # inlämningsställets nummer, sex siffror
+  contact-person: ${ELIN_CONTACT_PERSON:} # som den står under Företagsuppgifter i eLIN
+
 printer:
   name: ${PRINTER_NAME:}
   enabled: ${PRINTER_ENABLED:true}

@@ -301,7 +301,8 @@ function emptyState() {
 // ---------------------------------------------------------------- inställningar
 
 const form = $('#settings');
-const texts = ['senderName', 'senderStreet', 'senderZipCode', 'senderCity', 'senderEori', 'customerNumber', 'issuerCode', 'applicationId'];
+const texts = ['senderName', 'senderStreet', 'senderZipCode', 'senderCity', 'senderEori', 'customerNumber', 'issuerCode', 'applicationId',
+  'elinContactPerson', 'elinSsid'];
 const checks = ['printerEnabled', 'safetyDeclaration', 'testMode'];
 let saved = null;
 
@@ -406,6 +407,135 @@ function renderVersions() {
   $('#script-version').textContent = userscript.installed
     ? `${userscript.installed}${userscript.outdated ? `, nyaste är ${userscript.latest}` : ''}`
     : 'Syns här när du öppnat en order på Cardmarket';
+}
+
+// ---------------------------------------------------------------- eLIN
+
+let elin = null;
+let elinJson = '';
+let elinDate = null; // inlämningsdagen du valt, annars i dag
+
+async function refreshElin() {
+  try { showElin(await api('GET', 'elin')); } catch { /* fönstret säger redan till när programmet är stängt */ }
+}
+
+function showElin(next) {
+  const json = JSON.stringify(next);
+  if (json === elinJson) return;
+  elinJson = json;
+  elin = next;
+  const count = $('#elin-count');
+  count.hidden = !next.count;
+  count.textContent = next.count;
+  renderElin();
+}
+
+function weightName(limits, max) {
+  const at = limits.indexOf(max);
+  const number = (grams) => grams.toLocaleString('sv-SE');
+  return at <= 0 ? `högst ${number(max)} g` : `${number(limits[at - 1] + 1)}–${number(max)} g`;
+}
+
+function letters(count) {
+  return `${count} brev`;
+}
+
+function renderElin() {
+  const nodes = [];
+  // Efter inlämningsdagen är filen använd, då ska den inte gå att ångra av misstag.
+  if (elin.lastFile && elin.lastFile.handInDate >= elin.today) nodes.push(elinFile(elin.lastFile));
+  if (!elin.letters.length) {
+    nodes.push(el('div', {class: 'empty'},
+      el('h2', {}, 'Inga brev väntar'),
+      el('ol', {},
+        el('li', {}, 'Tryck på "Generate Label" på ordrarna som vanligt. Ospårade brev räknas här, efter land och vikt.'),
+        el('li', {}, 'Skapa filen när du är klar med det du ska lämna in.'),
+        el('li', {}, 'Importera filen i eLIN, kontrollera den och skicka.')),
+      el('p', {}, 'Spårade brev och rek räknas inte, de betalas på bokningen.')));
+  } else {
+    nodes.push(elinSummary(), elinLetters());
+  }
+  $('#elin').replaceChildren(...nodes);
+}
+
+function elinFile(file) {
+  const act = (path, working) => (event) => run(event.currentTarget, working, () => api('POST', `elin/${path}`));
+  return el('div', {class: 'scan-note elin-file'}, icon('check'),
+    el('div', {},
+      el('p', {}, el('strong', {}, `${file.name} är skapad`), ` med ${letters(file.count)}, ${when(file.created)}.`),
+      el('p', {}, `Tryck på Importera i eLIN och välj filen i ${file.folder}. Kontrollera antalen och skicka underlaget till PostNord.`),
+      el('div', {class: 'actions'},
+        el('button', {type: 'button', onclick: act('open', 'Öppnar…')}, 'Öppna eLIN'),
+        el('button', {type: 'button', onclick: act('show-file', 'Öppnar…')}, 'Visa filen'),
+        el('button', {type: 'button', onclick: undoElin, title: 'Tar bort filen och lägger tillbaka breven i listan'},
+          'Ångra filen'))));
+}
+
+async function undoElin(event) {
+  const next = await run(event.currentTarget, 'Ångrar…', () => api('POST', 'elin/undo'));
+  if (!next) return;
+  showElin(next);
+  say('Breven ligger i listan igen. Har du redan importerat filen måste underlaget tas bort i eLIN också.');
+}
+
+function elinSummary() {
+  const date = el('input', {type: 'date', name: 'handInDate', required: true, min: elin.today,
+    value: elinDate && elinDate >= elin.today ? elinDate : elin.today});
+  date.addEventListener('change', () => { elinDate = date.value; });
+  const create = el('button', {type: 'submit', class: 'primary', disabled: !elin.count || elin.missing.length > 0},
+    'Skapa eLIN-fil');
+  const form = el('form', {class: 'elin-form'},
+    el('label', {}, 'Lämnas in', date),
+    create,
+    elin.missing.length ? el('p', {}, `Fyll i ${elin.missing.join(' och ')} först. `,
+      el('button', {type: 'button', class: 'link', onclick: () => show('settings')}, 'Öppna inställningar')) : null);
+  form.addEventListener('submit', async (event) => {
+    event.preventDefault();
+    const file = await run(create, 'Skapar…', () => api('POST', 'elin/create', {handInDate: date.value}));
+    if (!file) return;
+    elinDate = null;
+    say(`${file.name} med ${letters(file.count)} är skapad.`);
+    await refreshElin();
+    window.scrollTo(0, 0);
+  });
+  return el('div', {class: 'elin-summary'},
+    el('table', {'aria-label': 'Rader i fakturaunderlaget'},
+      el('thead', {}, el('tr', {}, el('th', {}, '1:a-klassbrev'), el('th', {}, 'Vikt'), el('th', {class: 'sum'}, 'Antal'))),
+      el('tbody', {}, ...elin.rows.map((line) => el('tr', {}, el('td', {}, line.title),
+        el('td', {}, weightName(elin.limits, line.maxGrams)), el('td', {class: 'sum number'}, String(line.count))))),
+      el('tfoot', {}, el('tr', {}, el('td', {colspan: 2}, 'Summa'), el('td', {class: 'sum number'}, String(elin.count))))),
+    form);
+}
+
+function elinLetters() {
+  const change = async (letter, body) => {
+    try { showElin(await api('PUT', `elin/letters/${letter.id}`, body)); } catch (error) {
+      say(error.message, true);
+      renderElin();
+    }
+  };
+  const rows = elin.letters.map((letter) => {
+    const included = el('input', {type: 'checkbox', checked: letter.included, 'aria-label': `Ta med brevet till ${letter.recipient}`});
+    included.addEventListener('change', () => change(letter, {included: included.checked}));
+    const weight = el('select', {'aria-label': `Vikt på brevet till ${letter.recipient}`}, ...elin.limits.map((max) =>
+      el('option', {value: max, selected: max === letter.maxGrams}, weightName(elin.limits, max))));
+    weight.addEventListener('change', () => change(letter, {maxGrams: Number(weight.value)}));
+    return el('tr', {class: letter.included ? null : 'left-out'},
+      el('td', {class: 'c-pick'}, included),
+      el('td', {}, el('span', {class: 'name'}, letter.recipient), el('small', {}, letter.country),
+        letter.repeats ? el('small', {class: 'repeat'}, `Ordern är redan med i ${letter.repeats}. Bocka i om det är ett nytt brev.`) : null),
+      el('td', {class: 'c-order number'}, letter.orderId.startsWith('svm-') ? `SvenskaMagic ${letter.orderId.slice(4)}` : letter.orderId,
+        el('small', {}, when(letter.time))),
+      el('td', {class: 'c-weight'}, weight),
+      el('td', {class: 'c-do'}, el('button', {type: 'button', onclick: async (event) => {
+        const next = await run(event.currentTarget, 'Tar bort…', () => api('DELETE', `elin/letters/${letter.id}`));
+        if (next) showElin(next);
+      }}, 'Ta bort')));
+  });
+  return el('div', {class: 'elin-letters'},
+    el('h2', {class: 'day'}, 'Breven'),
+    el('table', {'aria-label': 'Brev som väntar'}, el('tbody', {}, ...rows)),
+    el('p', {class: 'footnote'}, 'Bocka ur brev som ska lämnas in senare, de ligger kvar till nästa fil. Vikten är uppskattad efter antalet kort.'));
 }
 
 // ---------------------------------------------------------------- skanningar
@@ -582,8 +712,10 @@ function show(view) {
     else button.removeAttribute('aria-current');
   }
   $('#view-labels').hidden = view !== 'labels';
+  $('#view-elin').hidden = view !== 'elin';
   $('#view-scan').hidden = view !== 'scan';
   $('#view-settings').hidden = view !== 'settings';
+  if (view === 'elin') refreshElin();
   if (view === 'scan') refreshScan();
   // Osparade ändringar ligger kvar om man byter vy fram och tillbaka.
   if (view === 'settings' && !isDirty()) loadSettings();
@@ -597,8 +729,8 @@ $('#search').addEventListener('input', () => status && renderLabels());
 
 async function loop() {
   if (!document.hidden || installingTo) await refresh();
-  if (!document.hidden && !installingTo) await refreshScan();
+  if (!document.hidden && !installingTo) { await refreshElin(); await refreshScan(); }
   setTimeout(loop, installingTo || (status && status.update.phase !== 'IDLE') ? 700 : 2000);
 }
-document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); refreshScan(); } });
+document.addEventListener('visibilitychange', () => { if (!document.hidden) { refresh(); refreshElin(); refreshScan(); } });
 loop();

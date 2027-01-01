@@ -1,12 +1,12 @@
 package com.mythicmarket.cardmarketshipping.service;
 
 import com.mythicmarket.cardmarketshipping.config.LabelSettings;
+import com.mythicmarket.cardmarketshipping.util.CountryUtil;
 import lombok.RequiredArgsConstructor;
 import lombok.extern.slf4j.Slf4j;
 import org.springframework.stereotype.Component;
 
 import java.time.LocalDate;
-import java.util.Set;
 import java.util.regex.Matcher;
 import java.util.regex.Pattern;
 
@@ -19,11 +19,6 @@ import java.util.regex.Pattern;
 @RequiredArgsConstructor
 @Slf4j
 public class SafetyDeclarationAppender {
-
-    /** EU-länder utom Sverige: dit krävs säkerhetsdeklaration men ingen tulldeklaration. */
-    static final Set<String> EU_COUNTRY_CODES = Set.of(
-            "AT", "BE", "BG", "CY", "CZ", "DE", "DK", "EE", "ES", "FI", "FR", "GR", "HR", "HU",
-            "IE", "IT", "LT", "LU", "LV", "MT", "NL", "PL", "PT", "RO", "SI", "SK");
 
     static final String SWEDISH_TEXT = "Jag som är avsändare av denna försändelse, vars namn och adress finns "
             + "på försändelsen, försäkrar att innehållet är korrekt beskrivet, då det har angivits, och att "
@@ -55,7 +50,7 @@ public class SafetyDeclarationAppender {
     private final SignatureImage signatureImage;
 
     public String append(String zpl, String countryCode, LocalDate date) {
-        if (!settings.isSafetyDeclarationEnabled() || zpl == null || countryCode == null || !EU_COUNTRY_CODES.contains(countryCode)) {
+        if (!settings.isSafetyDeclarationEnabled() || zpl == null || countryCode == null || !CountryUtil.OTHER_EU_COUNTRIES.contains(countryCode)) {
             return zpl;
         }
         int end = zpl.lastIndexOf("^XZ");

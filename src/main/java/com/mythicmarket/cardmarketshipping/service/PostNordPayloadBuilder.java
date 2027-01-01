@@ -100,7 +100,7 @@ public class PostNordPayloadBuilder {
     private CustomsDeclarationCn22 customsDeclaration(LabelRequest labelRequest, String isoCode) {
         CustomsDetails customs = labelRequest.customs();
         if (customs == null) {
-            if (!"SE".equals(isoCode) && !SafetyDeclarationAppender.EU_COUNTRY_CODES.contains(isoCode)) {
+            if (!"SE".equals(isoCode) && !CountryUtil.OTHER_EU_COUNTRIES.contains(isoCode)) {
                 throw new IllegalArgumentException("Customs details are required for shipments to "
                         + labelRequest.countryName() + ". Is the userscript up to date (1.16 or later)?");
             }

@@ -1,7 +1,7 @@
 // ==UserScript==
 // @name         Cardmarket → PostNord Label
 // @namespace    http://tampermonkey.net/
-// @version      1.24
+// @version      1.25
 // @updateURL    https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @downloadURL  https://raw.githubusercontent.com/mythicmarket/cardmarket-shipping/main/cardmarket-postnord-label.user.js
 // @match        https://www.cardmarket.com/*/Orders/*
@@ -58,6 +58,14 @@
         return rawService.replace(/\s*\(max\.\s*\d+g\)/, '').trim();
     }
 
+    // The "(max. Ng)" hint lives in its own sibling span (class "ms-1 text-muted"),
+    // not inside the service-name span.
+    function extractMaxWeight() {
+        const text = shippingMethodCell()?.querySelector('span.ms-1')?.textContent?.trim() ?? '';
+        const match = text.match(/\(max\.\s*(\d+)g\)/);
+        return match ? parseInt(match[1], 10) : DEFAULT_WEIGHT_GRAMS;
+    }
+
     function extractAddress() {
         const name = document.querySelector('#ShippingAddress .Name')?.innerText.trim();
         const street2 = document.querySelector('#ShippingAddress .Extra')?.innerText.trim() || null;
@@ -74,12 +82,8 @@
         }
         const zip = m[1];
         const city = m[2];
-        // The "(max. Ng)" hint lives in its own sibling span (class "ms-1 text-muted"),
-        // not inside the service-name span above.
-        const rawWeightText = shippingMethodCell()?.querySelector('span.ms-1')?.textContent?.trim() ?? '';
-        const maxWeightMatch = rawWeightText.match(/\(max\.\s*(\d+)g\)/);
         const serviceType = shippingService();
-        const weightGrams = maxWeightMatch ? parseInt(maxWeightMatch[1], 10) : DEFAULT_WEIGHT_GRAMS;
+        const weightGrams = extractMaxWeight();
         const orderId = window.location.pathname.match(/\/Orders\/(\d+)/)?.[1] ?? 'unknown';
         const phoneDt = Array.from(document.querySelectorAll('dt'))
             .find(el => el.textContent.trim() === 'Phone Number:');
@@ -170,6 +174,33 @@
             return grams;
         };
         return box;
+    }
+
+    // ---------------------------------------------------------------------
+    // Untracked letters are paid through PostNord's eLIN, per country and weight class. The app
+    // counts the letter when the label is made; only the weight class has to come from here.
+    // The booking itself keeps Cardmarket's maximum weight, like before.
+    // ---------------------------------------------------------------------
+    const ELIN_ID = 'postnord-label-elin';
+    const ELIN_SERVICES = ['Priority Letter', 'Priority Letter (1:a-klassbrev)']; // UX in application.yaml
+    const ELIN_LIMITS = [50, 100, 250, 500, 1000, 2000];
+
+    function createElinForm() {
+        const grams = estimatedWeight(PACKAGING.brev);
+        const expected = grams === '' ? extractMaxWeight() : grams;
+        const label = document.createElement('label');
+        label.id = ELIN_ID;
+        label.style.cssText = 'margin-top:10px;font-size:13px;display:flex;gap:6px 10px;align-items:center;flex-wrap:wrap;';
+        const select = document.createElement('select');
+        select.style.cssText = 'padding:4px 6px;border:1px solid #999;border-radius:4px;';
+        ELIN_LIMITS.forEach((max, i) =>
+            select.add(new Option(i === 0 ? `högst ${max} g` : `${ELIN_LIMITS[i - 1] + 1}–${max} g`, String(max))));
+        select.value = String(ELIN_LIMITS.find(max => expected <= max) ?? ELIN_LIMITS.at(-1));
+        const note = document.createElement('span');
+        note.textContent = grams === '' ? 'kontrollera vikten' : `uppskattat ${grams} g`;
+        label.append('Vikt i eLIN', select, note);
+        label.readLimit = () => Number(select.value);
+        return label;
     }
 
     // ---------------------------------------------------------------------
@@ -367,6 +398,7 @@
                 data = extractAddress();
                 if (customsForm) data.customs = customsForm.readCustoms();
                 if (weightForm) data.weightGrams = weightForm.readWeight();
+                if (elinForm) data.letterGrams = elinForm.readLimit();
             } catch (err) {
                 console.error('[postnord-label]', err);
                 alert(err.message);
@@ -423,6 +455,8 @@
         const weightPriced = WEIGHT_PRICED[shippingService()];
         const weightForm = weightPriced ? createWeightForm(weightPriced) : null;
         if (weightForm) addressBlock.appendChild(weightForm);
+        const elinForm = ELIN_SERVICES.includes(shippingService()) ? createElinForm() : null;
+        if (elinForm) addressBlock.appendChild(elinForm);
         addressBlock.appendChild(btn);
     }
 

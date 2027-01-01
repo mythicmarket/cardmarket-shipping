@@ -30,7 +30,7 @@ class LabelHistoryTest {
 
     private static LabelRequest order(String id) {
         return new LabelRequest("Åsa", null, null, "Gatan 1", null, "11111", "Örebro", "Sweden", id, 50,
-                "Priority Letter", null);
+                "Priority Letter", null, null);
     }
 
     @Test

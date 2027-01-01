@@ -21,6 +21,7 @@
 <header class="top">
   <nav aria-label="Huvudmeny">
     <button type="button" data-view="labels" aria-current="page">Etiketter</button>
+    <button type="button" data-view="elin">eLIN<span id="elin-count" class="count" hidden></span></button>
     <button type="button" data-view="scan">Skanningar<span id="scan-count" class="count" hidden></span></button>
     <button type="button" data-view="settings">Inställningar</button>
   </nav>
@@ -37,6 +38,11 @@
     </div>
     <div id="labels"></div>
     <p class="footnote" id="labels-note">Etiketterna sparas på den här datorn i 30 dagar. En utskrift till bokar ingen ny frakt.</p>
+  </section>
+
+  <section id="view-elin" aria-labelledby="elin-title" hidden>
+    <h1 id="elin-title">Brev till eLIN</h1>
+    <div id="elin"></div>
   </section>
 
   <section id="view-scan" aria-labelledby="scan-title" hidden>
@@ -99,6 +105,10 @@
           <label>Kundnummer <input name="customerNumber" type="text"></label>
           <label>Issuer code <input name="issuerCode" type="text"></label>
           <label>Applikations-id <input name="applicationId" type="text" inputmode="numeric"></label>
+          <label class="wide">Kontaktperson i eLIN <small>Skriven precis som under Företagsuppgifter i eLIN</small>
+            <input name="elinContactPerson" type="text"></label>
+          <label class="wide">Inlämningsställe i eLIN <small>Sex siffror, står som ssid när du exporterar ett underlag</small>
+            <input name="elinSsid" type="text" inputmode="numeric" maxlength="6"></label>
           <label class="check wide"><input name="testMode" type="checkbox">
             <span>Testläge<small>PostNord kontrollerar uppgifterna men bokar ingen frakt. Etiketten går inte att skicka.</small></span></label>
         </div>

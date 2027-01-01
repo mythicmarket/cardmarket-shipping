@@ -16,6 +16,7 @@ public record LabelRequest(
         @NotBlank String orderId,
         @Positive int weightGrams,
         @NotBlank String serviceType,
-        @Valid CustomsDetails customs // null inom EU
+        @Valid CustomsDetails customs, // null inom EU
+        @Positive Integer letterGrams // viktklassen i eLIN, null från userscript före 1.25
 ) {
 }

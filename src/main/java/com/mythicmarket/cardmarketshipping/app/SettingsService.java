@@ -1,5 +1,6 @@
 package com.mythicmarket.cardmarketshipping.app;
 
+import com.mythicmarket.cardmarketshipping.config.ElinSettings;
 import com.mythicmarket.cardmarketshipping.config.LabelSettings;
 import com.mythicmarket.cardmarketshipping.config.PostNordConfig;
 import com.mythicmarket.cardmarketshipping.config.PrinterConfig;
@@ -21,6 +22,7 @@ public class SettingsService {
     private final PostNordConfig postNord;
     private final PrinterConfig printer;
     private final LabelSettings labels;
+    private final ElinSettings elin;
 
     /**
      * @param apiKey    bara när användaren skriver in en ny; lämnas alltid tom på vägen ut
@@ -30,7 +32,7 @@ public class SettingsService {
             String senderName, String senderStreet, String senderZipCode, String senderCity, String senderEori,
             boolean printerEnabled, String printerName, int labelLengthMm, boolean safetyDeclaration,
             @Nullable String apiKey, boolean apiKeySet, String customerNumber, String issuerCode,
-            String applicationId, boolean testMode) {
+            String applicationId, boolean testMode, @Nullable String elinSsid, @Nullable String elinContactPerson) {
     }
 
     public Settings current() {
@@ -42,7 +44,7 @@ public class SettingsService {
                 printer.isEnabled(), text(printer.getName()), labels.getLengthMm(), labels.isSafetyDeclarationEnabled(),
                 null, !text(postNord.getApiKey()).isEmpty(), text(postNord.getCustomerNumber()),
                 text(postNord.getIssuerCode()), applicationId == null ? "" : applicationId.toString(),
-                postNord.isTestMode());
+                postNord.isTestMode(), text(elin.getSsid()), text(elin.getContactPerson()));
     }
 
     public synchronized void save(Settings settings) throws IOException {
@@ -52,6 +54,11 @@ public class SettingsService {
         }
         if (settings.labelLengthMm() < 50 || settings.labelLengthMm() > 500) {
             throw new IllegalArgumentException("Etikettens längd ska vara mellan 50 och 500 mm.");
+        }
+
+        String elinSsid = text(settings.elinSsid());
+        if (!elinSsid.matches("(\\d{6})?")) {
+            throw new IllegalArgumentException("Inlämningsställets nummer ska ha sex siffror.");
         }
 
         Map<String, String> changes = new LinkedHashMap<>();
@@ -68,6 +75,8 @@ public class SettingsService {
         changes.put("POSTNORD_ISSUER_CODE", text(settings.issuerCode()));
         changes.put("POSTNORD_APPLICATION_ID", applicationId);
         changes.put("POSTNORD_TEST_MODE", Boolean.toString(settings.testMode()));
+        changes.put("ELIN_SSID", elinSsid);
+        changes.put("ELIN_CONTACT_PERSON", text(settings.elinContactPerson()));
         String apiKey = text(settings.apiKey());
         if (!apiKey.isEmpty()) {
             changes.put("POSTNORD_API_KEY", apiKey);
@@ -88,6 +97,8 @@ public class SettingsService {
         postNord.setIssuerCode(changes.get("POSTNORD_ISSUER_CODE"));
         postNord.getApplication().setApplicationId(applicationId.isEmpty() ? null : Integer.valueOf(applicationId));
         postNord.setTestMode(settings.testMode());
+        elin.setSsid(elinSsid);
+        elin.setContactPerson(changes.get("ELIN_CONTACT_PERSON"));
         if (!apiKey.isEmpty()) {
             postNord.setApiKey(apiKey);
         }

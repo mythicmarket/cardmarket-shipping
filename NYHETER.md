@@ -2,6 +2,14 @@
 
 Avsnittet för den version som släpps visas i programmet när uppdateringen finns. Skriv det för den som använder programmet.
 
+## 2.2.0
+
+- Ny flik eLIN: varje ospårat brev räknas på rätt rad (inrikes, EU, Europa utanför EU, utanför Europa) och i rätt viktklass när du trycker på Generate Label. Spårade brev och rek räknas inte.
+- När du är klar trycker du på "Skapa eLIN-fil" och importerar filen i eLIN. Du slipper fylla i antalen för hand.
+- Viktklassen föreslås efter antalet kort och går att ändra ovanför knappen på ordern eller i fliken. Kräver userscript 1.25.
+- En order som skrivs ut två gånger räknas som ett brev.
+- Fyll i kontaktperson och inlämningsställe för eLIN under Inställningar innan första filen.
+
 ## 2.1.5
 
 - Ordrar med fraktsättet "Postpaket utrikes" skrivs ut som spårat brev (Tracked Letter). Förut kände programmet inte igen fraktsättet.

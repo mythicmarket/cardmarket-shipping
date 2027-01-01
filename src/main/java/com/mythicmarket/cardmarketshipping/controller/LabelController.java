@@ -1,5 +1,6 @@
 package com.mythicmarket.cardmarketshipping.controller;
 
+import com.mythicmarket.cardmarketshipping.app.ElinService;
 import com.mythicmarket.cardmarketshipping.app.LabelHistory;
 import com.mythicmarket.cardmarketshipping.app.LabelHistory.Outcome;
 import com.mythicmarket.cardmarketshipping.app.SettingsService;
@@ -40,6 +41,7 @@ public class LabelController {
     private final PrinterConfig printerConfig;
     private final PrinterService printerService;
     private final LabelHistory history;
+    private final ElinService elin;
     private final SettingsService settings;
     private final UserscriptService userscript;
 
@@ -67,6 +69,9 @@ public class LabelController {
         } catch (RuntimeException e) {
             history.add(request, null, testMode, Outcome.FAILED, e.getMessage());
             throw e;
+        }
+        if (!testMode) {
+            elin.count(request);
         }
 
         HttpHeaders headers = new HttpHeaders();

@@ -66,7 +66,7 @@ class PostNordPayloadBuilderTest {
         config.setSender(sender);
 
         LabelRequest request = new LabelRequest("Test Testsson", null, null, STREET, extraRow,
-                "20095", "Hamburg", "Germany", "1", 50, "Priority Letter", null);
+                "20095", "Hamburg", "Germany", "1", 50, "Priority Letter", null, null);
         return new PostNordPayloadBuilder(config)
                 .build(request, new PostNordConfig.ServiceEntry("UX", null))
                 .shipment().getFirst().parties().consignee().party();
